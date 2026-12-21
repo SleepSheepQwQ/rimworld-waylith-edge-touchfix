@@ -60,6 +60,8 @@ decompile() {
 decompile Ports1de.TouchGestureEngine         PortUI.dll           TouchGestureEngine.cs
 decompile Ports1de.TouchSignal                PortUI.dll           TouchSignal.cs
 decompile Ports1de.TouchContext               PortUI.dll           TouchContext.cs
+decompile PortUI.SnapGeometry                 PortUI.dll           SnapGeometry.cs
+decompile PortUI.LegacyMobileControls        PortUI.dll           LegacyMobileControls.cs
 decompile PortUI.MobileTouchInput             PortUI.dll           MobileTouchInput.cs
 decompile PortUI.MobileSelectionController   PortUI.dll           MobileSelectionController.cs
 decompile PortUI.Wtio.Bootstrap               PortUI.dll           WtioBootstrap.cs
@@ -74,6 +76,15 @@ decompile RimWorldWaylith.Bootstrap           RimWorld.dll         Bootstrap.cs
 require 'EdgeSwipe'                          "$out/TouchGestureEngine.cs"
 require 'Scroll'                             "$out/TouchGestureEngine.cs"
 require 'readonly record struct TouchContext' "$out/TouchContext.cs"
+
+# 3b) Exact 0.0.58 method signatures the patch layer binds by position. These are asserted
+# against the DECOMPILED assemblies (not our own source) so a wrong/missing parameter cannot
+# silently disable a patch: Down(float px, float py, long time, TouchContext current),
+# SecondUp(long time), PortUI.SnapGeometry.DpScale, and TouchEdgeScroll(ref bool __result).
+require 'float px, float py, long time, TouchContext current' "$out/TouchGestureEngine.cs"
+require 'SecondUp(long time)'                                   "$out/TouchGestureEngine.cs"
+require 'DpScale'                                               "$out/SnapGeometry.cs"
+require 'TouchEdgeScroll'                                       "$out/LegacyMobileControls.cs"
 
 # 4) Coexistence precondition: PortUI 0.0.58 already embeds the absorbed WTIO fixes.
 require 'ports1de.waylith.touch'            "$out/WtioBootstrap.cs"

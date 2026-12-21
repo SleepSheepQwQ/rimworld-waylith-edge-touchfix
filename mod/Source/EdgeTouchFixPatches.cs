@@ -104,7 +104,9 @@ namespace EdgeTouchFix
                 ResolveWtioClassifier();
 
                 Patch("IsUiPoint", _mIsUiPoint, typeof(EdgeTouchFixPatches).GetMethod("IsUiPoint_Prefix", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static), null);
-                Patch("Down", AccessTools.Method(_engine, "Down"), null, typeof(EdgeTouchFixPatches).GetMethod("Down_Postfix", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static));
+                // Explicit parameter types so Harmony binds the exact Down(float,float,long,TouchContext)
+                // overload instead of guessing among overloads; TouchContext is resolved reflection-only.
+                Patch("Down", AccessTools.Method(_engine, "Down", new Type[] { typeof(float), typeof(float), typeof(long), _fContext.FieldType }), null, typeof(EdgeTouchFixPatches).GetMethod("Down_Postfix", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static));
                 Patch("SecondUp", AccessTools.Method(_engine, "SecondUp", new Type[] { typeof(long) }), null, typeof(EdgeTouchFixPatches).GetMethod("SecondUp_Postfix", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static));
             }
             catch (Exception e)

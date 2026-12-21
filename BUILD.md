@@ -31,7 +31,14 @@ Expected output: `mod/bin/Release/WTIOEdgeTouchFix.dll`.
 - `build-mod`: build, stage, zip, localization-key and no-game-assembly assertions.
 - `contract-0058`: decompile and assert the real 0.0.58 input-layer contracts and the
   embedded-Wtio coexistence precondition.
+- `edge-patch-contract`: assert the reflection-only patch source targets the exact 0.0.58
+  members and declares the correct Harmony method signatures.
+- `policy-tests`: pure-logic edge classifier / density / two-finger policy invariants.
 - (later) `unit-tests`, `host`, `headless`, and the real-device gate.
+
+All gates above are CI-only. The real-device gate (phantom finger, drag, edge-scroll switch,
+`SecondUp` two-finger cleanup, density on hardware) is **not yet run** and must not be claimed
+as verified until it passes.
 
 ## Release
 

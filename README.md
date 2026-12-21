@@ -1,20 +1,34 @@
 # WTIO Edge Touch Fix
 
-Runtime Harmony patch layer for **RimWorld 1.7** on **Waylith Android 0.0.58**. Skeleton release
-`0.1.0`: buildable scaffold and 0.0.58 evidence only. The actual edge-touch fixes land in later
-versions. Runtime-only; no game DLL is replaced.
+Runtime Harmony patch layer for **RimWorld 1.7** on **Waylith Android 0.0.58**. Version
+`0.1.0`: the 0.0.58 edge-touch fixes are implemented and gated by CI; real-device validation is
+still pending (see below). Runtime-only; no game DLL is replaced.
 
-This is the successor of the archived 0.0.47 fix (`SleepSheepQwQ/rimworld-waylith-touchfix`),
-whose fixes were absorbed into the game as `PortUI.Wtio.*`. This repo targets the 0.0.58
-regressions and coexists with the embedded fixes using a distinct Harmony id.
+This is the successor of the archived 0.0.47 fix (`SleepSheepQwQ/rimworld-waylith-touchfix`).
+That fix's work was absorbed into the game as `PortUI.Wtio.*` and is already embedded in
+Waylith 0.0.58. This repo therefore does **not** re-apply the old fixes; it targets the
+**0.0.58 regressions** (edge UI misclassification / phantom pointer and the EdgeScreenScroll
+switch) and coexists with the embedded `PortUI.Wtio` layer using a distinct Harmony id
+(`ports1de.waylith.edgetouch`).
 
-### What it will fix (0.0.58 regressions)
+### What it fixes (0.0.58 regressions)
 
 - Phantom finger at screen edges.
 - Drag turning into scale / box-select near edges.
 - Edge-scroll switch that cannot be opened.
 
 See `docs/DESIGN.md` for the plan and `docs/0.0.58-evidence.md` for the verified contracts.
+
+### Status and real-device boundary
+
+- CI (GitHub Actions) builds the mod, verifies the 0.0.58 DLL hashes, asserts the real
+  decompiled contracts (`Down(float,float,long,TouchContext)`, `SecondUp(long)`,
+  `SnapGeometry.DpScale`, `TouchEdgeScroll`), the embedded-Wtio coexistence precondition, and
+  runs pure-logic policy tests. **All of this is static/CI-only.**
+- **Not yet verified on a real device:** the actual edge-touch behaviour (phantom finger,
+  drag->scale/box-select, edge-scroll switch opening), the `SecondUp` two-finger cleanup on
+  real gestures, and density resolution on real hardware. These require a real-device gate and
+  are intentionally not claimed as fixed here.
 
 **Languages:** [English](#english) · [简体中文](#中文) · [Русский](#русский)
 
@@ -23,9 +37,10 @@ See `docs/DESIGN.md` for the plan and `docs/0.0.58-evidence.md` for the verified
 
 ### Status
 
-- Target line: Waylith 0.0.58; version `0.1.0` (skeleton).
+- Target line: Waylith 0.0.58; version `0.1.0`.
 - The `ci` workflow builds the mod, stages and zips it, and runs `contract-0058` against the real
-  0.0.58 DLLs (fetched from the `rimworld-waylith-dlls` v0.0.58 release or a local `dlls/` checkout).
+  0.0.58 DLLs (fetched from the `rimworld-waylith-dlls` v0.0.58 release). It also runs
+  `edge-patch-contract` and `policy-tests`. Real-device behaviour is **not yet verified**.
 - DLLs are never committed; provenance and SHA-256 live in `docs/0.0.58-evidence.md`.
 
 ### Install

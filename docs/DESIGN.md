@@ -30,6 +30,11 @@ embedded in PortUI (PortUI.Wtio). This is a design doc; no fix is implemented in
 
 ## Acceptance
 
-- contract-0058 passes against the real 0.0.58 DLLs.
+- CI: `contract-0058`, `edge-patch-contract`, and `policy-tests` pass against the real 0.0.58 DLLs
+  (static/CI only). The 0.0.47 fixes are already embedded as `PortUI.Wtio`; this repo does not
+  re-apply them, it fixes the 0.0.58 regressions and coexists via a distinct Harmony id.
 - headless host boots with the mod active (target resolution, no patch storms).
+- **Pending (real device):** phantom finger, drag->scale/box-select, edge-scroll switch opening,
+  `SecondUp` two-finger cleanup, and density resolution on hardware are **not yet verified** and
+  must not be claimed as fixed until the real-device gate passes.
 - Real-device gate: phantom finger, drag, edge-scroll switch all resolved; no native crashes.
