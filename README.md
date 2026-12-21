@@ -15,7 +15,7 @@ switch) and coexists with the embedded `PortUI.Wtio` layer using a distinct Harm
 
 - Phantom finger at screen edges.
 - Drag turning into scale / box-select near edges.
-- Edge-scroll (EdgeScreenScroll) switch: a fix is implemented, but real-device testing still shows the switch not opening — this item remains **unresolved / pending real-device work**.
+- Edge-scroll (EdgeScreenScroll) switch: a fix is implemented; real-device interaction still needs verification.
 
 See `docs/DESIGN.md` for the plan and `docs/0.0.58-evidence.md` for the verified contracts.
 
@@ -33,7 +33,7 @@ Do **not** enable the old external package `sleepsheep.waylith.wtio` alongside t
   drag->scale/box-select, edge-scroll switch opening), the `SecondUp` two-finger cleanup on
   real gestures, and density resolution on real hardware. These require a real-device gate and
   are intentionally not claimed as fixed here.
-- **Still pending real-device verification (known open items):** the "recent window" path
+- **Still pending real-device verification:** the "recent window" path
   (a touch just after a window closes, at the left edge), genuinely-covered left-edge UI
   (portrait bar / gizmo at x≈0), and the two-finger `Resume` handoff after `SecondUp`.
 

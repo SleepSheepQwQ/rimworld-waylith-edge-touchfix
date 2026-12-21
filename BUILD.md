@@ -38,7 +38,7 @@ Expected output: `mod/bin/Release/WTIOEdgeTouchFix.dll`.
 
 All gates above are CI-only. The real-device gate (phantom finger, drag, edge-scroll switch,
 `SecondUp` two-finger cleanup, density on hardware) is **not yet run** and must not be claimed
-as verified until it passes. Known open real-device items: the "recent window" path (a touch
+as verified until it passes. Real-device verification still pending: the "recent window" path (a touch
 just after a window closes at the left edge), genuinely-covered left-edge UI (portrait bar /
 gizmo at x≈0), and the two-finger `Resume` handoff after `SecondUp`.
 
