@@ -107,7 +107,7 @@ internal static class Program
         Check(IsUiRecentWindow(false, true, 50f, 200f), "recent window: closed 50ms ago is still UI");
         Check(!IsUiRecentWindow(false, true, 250f, 200f), "recent window: closed 250ms ago is map");
         Check(IsUiRecentWindow(true, false, 9999f, 200f), "recent window: active window always UI");
-        Check(IsUiRecentWindow(false, false, 0f, 200f), "recent window: no window is map");
+        Check(!IsUiRecentWindow(false, false, 0f, 200f), "recent window: no window is map");
 
         if (failures == 0)
         {
