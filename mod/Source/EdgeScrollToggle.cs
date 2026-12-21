@@ -27,7 +27,7 @@ using Verse;
 
 namespace EdgeTouchFix
 {
-    internal static class EdgeScrollToggle
+    internal class EdgeScrollToggle
     {
 
         [StaticConstructorOnStartup]
