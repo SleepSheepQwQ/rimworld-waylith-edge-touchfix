@@ -3,9 +3,13 @@
   <name>WTIO Edge Touch Fix</name>
   <author>SleepSheepQwQ</author>
   <packageId>sleepsheep.waylith.edgetouch</packageId>
-  <modVersion>0.1.1</modVersion>
+  <modVersion>0.1.2</modVersion>
   <supportedVersions>
     <li>1.7</li>
   </supportedVersions>
-  <description>Runtime Harmony patch layer for RimWorld 1.7 on Waylith Android 0.0.58. The 0.0.47 touch fixes are already embedded in PortUI as PortUI.Wtio; this mod does not re-apply them. It targets the 0.0.58 regressions (phantom finger at screen edges, drag turning into scale/box-select, and the edge-scroll switch). Fixes are gated by CI; real-device validation is still pending — the edge-scroll switch fix in particular still needs real-device verification. Coexists with the embedded PortUI.Wtio fixes via a distinct Harmony id; do NOT enable the legacy external package sleepsheep.waylith.wtio alongside this mod.</description>
+  <description>EN: Runtime Harmony touch fix for RimWorld 1.7 on Waylith Android 0.0.58. The 0.0.47 fixes are already embedded as PortUI.Wtio and are not re-applied. This mod addresses the 0.0.58 regressions: screen-edge touches misclassified as UI, phantom/second-finger state, and the Screen-edge mouse scroll switch. It uses a distinct Harmony id and coexists with embedded PortUI.Wtio; do NOT enable the legacy external package sleepsheep.waylith.wtio alongside it. CI build and contract checks pass; real-device validation is still pending.
+
+ZH: 适用于 RimWorld 1.7 / Waylith Android 0.0.58 的运行时 Harmony 触控修复。0.0.47 的修复已内嵌为 PortUI.Wtio，本模组不会重复应用；本模组针对 0.0.58 的回归：屏幕边缘触控被误判为 UI、幽灵指针/双指状态残留，以及屏幕边缘滚动设置无法切换。本模组使用独立 Harmony ID 与内嵌 PortUI.Wtio 共存；请勿同时启用旧外部包 sleepsheep.waylith.wtio。CI 构建与契约检查已通过，真机验证仍待完成。
+
+RU: Исправление касаний на уровне Harmony для RimWorld 1.7 / Waylith Android 0.0.58. Исправления 0.0.47 уже встроены как PortUI.Wtio и не применяются повторно. Мод устраняет регрессии 0.0.58: касания у края экрана ошибочно определяются как UI, остаётся фантомный указатель/двухпальцевое состояние, не работает переключатель прокрутки от края экрана. Используется отдельный Harmony ID; мод совместим со встроенным PortUI.Wtio — НЕ включайте старый внешний пакет sleepsheep.waylith.wtio одновременно. Проверки CI пройдены, проверка на реальном устройстве ещё ожидается.</description>
 </ModMetaData>

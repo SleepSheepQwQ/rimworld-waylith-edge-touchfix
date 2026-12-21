@@ -1,7 +1,7 @@
 # WTIO Edge Touch Fix
 
 Runtime Harmony patch layer for **RimWorld 1.7** on **Waylith Android 0.0.58**. Version
-`0.1.1`: the 0.0.58 edge-touch fixes are implemented and gated by CI; real-device validation is
+`0.1.2`: the 0.0.58 edge-touch fixes are implemented and gated by CI; real-device validation is
 still pending (see below). Runtime-only; no game DLL is replaced.
 
 This is the successor of the archived 0.0.47 fix (`SleepSheepQwQ/rimworld-waylith-touchfix`).
@@ -44,7 +44,7 @@ Do **not** enable the old external package `sleepsheep.waylith.wtio` alongside t
 
 ### Status
 
-- Target line: Waylith 0.0.58; version `0.1.1`.
+- Target line: Waylith 0.0.58; version `0.1.2`.
 - The `ci` workflow builds the mod, stages and zips it, and runs `contract-0058` against the real
   0.0.58 DLLs (fetched from the `rimworld-waylith-dlls` v0.0.58 release). It also runs
   `edge-patch-contract` and `policy-tests`. Real-device behaviour is **not yet verified**.
@@ -69,7 +69,7 @@ MIT. See [LICENSE](LICENSE).
 
 ### 状态
 
-- 目标：Waylith 0.0.58；版本 `0.1.1`。
+- 目标：Waylith 0.0.58；版本 `0.1.2`。
 - `ci` 工作流构建 mod、打包，并针对真实 0.0.58 DLL 运行 `contract-0058`。
 - 真机行为**尚未验证**。
 - DLL 不入库；来源与 SHA-256 见 `docs/0.0.58-evidence.md`。
@@ -87,7 +87,7 @@ MIT，见 [LICENSE](LICENSE)。
 
 ### Статус
 
-- Цель: Waylith 0.0.58; версия `0.1.1`.
+- Цель: Waylith 0.0.58; версия `0.1.2`.
 - Рабочий процесс `ci` собирает мод, упаковывает и запускает `contract-0058` для реальных DLL 0.0.58.
 - Поведение на реальном устройстве **ещё не проверено**.
 - DLL не хранятся в репозитории; происхождение и SHA-256 — в `docs/0.0.58-evidence.md`.

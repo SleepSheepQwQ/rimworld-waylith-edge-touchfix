@@ -10,7 +10,7 @@ Current build and verification record for the Waylith 0.0.58 port.
 | packageId | `sleepsheep.waylith.edgetouch` |
 | Project | `mod/AgentTouchFix.csproj` |
 | Assembly | `WTIOEdgeTouchFix.dll` |
-| Version | `0.1.1` |
+| Version | `0.1.2` |
 | Target | RimWorld 1.7 / Waylith Android `0.0.58` (`com.ports1de.waylith`) |
 | License | MIT |
 

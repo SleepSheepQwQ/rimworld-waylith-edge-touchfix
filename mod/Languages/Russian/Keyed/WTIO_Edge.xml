@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
-  <WTIO_Edge_Title>WTIO Edge Touch Fix</WTIO_Edge_Title>
-  <WTIO_Edge_Footer>Экспериментальные исправления краевого касания 0.0.58. Статус — в README.</WTIO_Edge_Footer>
+  <WTIO_Edge_Title>WTIO Waylith 0.0.58 — исправление касаний</WTIO_Edge_Title>
+  <WTIO_Edge_Footer>Исправления краевого касания, фантомного указателя и прокрутки от края экрана для 0.0.58. Проверки CI пройдены, проверка на устройстве ожидается. Не включайте старый пакет sleepsheep.waylith.wtio одновременно.</WTIO_Edge_Footer>
 </root>

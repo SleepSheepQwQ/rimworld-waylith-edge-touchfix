@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
-  <WTIO_Edge_Title>WTIO 边缘触摸修复</WTIO_Edge_Title>
-  <WTIO_Edge_Footer>实验性 0.0.58 边缘触摸修复。状态见 README。</WTIO_Edge_Footer>
+  <WTIO_Edge_Title>WTIO Waylith 0.0.58 触控修复</WTIO_Edge_Title>
+  <WTIO_Edge_Footer>0.0.58 边缘触控、幽灵指针与屏幕边缘滚动修复。CI 检查已通过，真机测试待完成。请勿同时启用旧包 sleepsheep.waylith.wtio。</WTIO_Edge_Footer>
 </root>
