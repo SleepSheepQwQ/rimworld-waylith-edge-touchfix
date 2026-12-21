@@ -5,8 +5,8 @@
 
 ## Trigger
 
-- Push a tag `vX.Y.Z` → the workflow runs on that tag. For example, tag `v0.1.3` builds and
-  packages the `0.1.3` mod version (About.xml / csproj must match the tag).
+- Push a tag `vX.Y.Z` → the workflow runs on that tag. For example, tag `v0.1.4` builds and
+  packages the `0.1.4` mod version (About.xml / csproj must match the tag).
 - Or run it manually from the Actions tab (`workflow_dispatch`).
 
 ## What the workflow does
