@@ -392,7 +392,13 @@ namespace EdgeTouchFix
                 if (stateObj == null) return;
                 if (Convert.ToInt32(stateObj) == _stateIgnore)
                 {
-                    _fState.SetValue(__instance, Enum.ToObject(_stateEnum, _stateIdle));
+                    // KEEP Ignore: it swallows the remaining finger's later events so a
+                    // remaining finger lift is not misread as a fresh Tap/Pending. We only
+                    // clear the residual two-finger bookkeeping (twoMoved/twoPan); the state
+                    // machine stays in Ignore until it naturally transitions, so a held
+                    // "second finger" cannot fire an unwanted tap. twoUi/context/twoX/twoY are
+                    // left untouched: clearing them would risk the same mis-action or break
+                    // the Resume handoff that re-asserts Resume for continued panning.
                     if (_fTwoMoved != null) _fTwoMoved.SetValue(__instance, false);
                     if (_fTwoPan != null) _fTwoPan.SetValue(__instance, false);
                 }
