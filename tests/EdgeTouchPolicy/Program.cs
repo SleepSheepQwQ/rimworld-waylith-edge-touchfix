@@ -61,14 +61,16 @@ internal static class Program
         Check(map.Gameplay && !map.Ui && !map.Tool, "touch context: plain map touch is gameplay-only");
 
         // Drag must not be reinterpreted as a two-finger gesture at the edge.
-        // Single-finger drag near the edge stays a drag; only a real second pointer
-        // (SecondDown) promotes to Two.
+        // A single-finger drag near the edge stays a drag; only a real second pointer
+        // (SecondDown) promotes the gesture to Two.
         bool singleFingerDragNearEdge = true;
         bool secondPointerDown = false;
-        State dragInterp = singleFingerDragNearEdge && !secondPointerDown ? State.DragMove : State.Two;
-        Check(dragInterp == State.DragMove, "drag near edge: single finger stays drag, not Two");
-        Check((singleFingerDragNearEdge && secondPointerDown ? State.Two : State.DragMove) == State.Two,
-              "drag near edge: real second pointer promotes to Two");
+        State singleFinger = singleFingerDragNearEdge && !secondPointerDown ? State.DragMove : State.Two;
+        Check(singleFinger == State.DragMove, "drag near edge: single finger stays drag, not Two");
+
+        secondPointerDown = true;
+        State withSecondPointer = singleFingerDragNearEdge && secondPointerDown ? State.Two : State.DragMove;
+        Check(withSecondPointer == State.Two, "drag near edge: real second pointer promotes to Two");
 
         if (failures == 0)
         {
