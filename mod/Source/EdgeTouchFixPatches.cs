@@ -511,12 +511,13 @@ namespace EdgeTouchFix
 
         /// <summary>
         /// After a two-finger gesture ends the engine parks in State.Ignore to swallow the
-        /// remaining finger. When the original leaves Ignore (no Resume handoff) return the
-        /// engine to Idle and clear twoMoved/twoPan so no residual two-finger state lingers and
-        /// the next Up() does not feel like a held "second finger". The Resume overload re-asserts
-        /// Resume after calling this, so continued panning is preserved. We deliberately do NOT
-        /// touch context/twoX/twoY/twoDistance/twoUi: SecondDown resets them, and clearing them
-        /// could break the Resume handoff. Disabled by agenttouchfix.edgetouch.nosecondup.
+        /// remaining finger. Only when the engine has genuinely moved or panned (twoMoved || twoPan)
+        /// do we force it back to Idle and clear twoMoved/twoPan so no residual two-finger state lingers
+        /// and the next Up() does not feel like a held "second finger". If neither flag is set we keep
+        /// Ignore as-is. The Resume overload re-asserts Resume after calling this, so continued panning
+        /// is preserved. We deliberately do NOT touch context/twoX/twoY/twoDistance/twoUi: SecondDown
+        /// resets them, and clearing them could break the Resume handoff. Disabled by
+        /// agenttouchfix.edgetouch.nosecondup.
         /// </summary>
         internal static void SecondUp_Postfix(object __instance, long time)
         {
@@ -528,9 +529,14 @@ namespace EdgeTouchFix
                 if (stateObj == null) return;
                 if (Convert.ToInt32(stateObj) == _stateIgnore)
                 {
-                    _fState.SetValue(__instance, Enum.ToObject(_stateEnum, _stateIdle));
-                    if (_fTwoMoved != null) _fTwoMoved.SetValue(__instance, false);
-                    if (_fTwoPan != null) _fTwoPan.SetValue(__instance, false);
+                    bool twoMoved = _fTwoMoved != null && Convert.ToBoolean(_fTwoMoved.GetValue(__instance));
+                    bool twoPan = _fTwoPan != null && Convert.ToBoolean(_fTwoPan.GetValue(__instance));
+                    if (twoMoved || twoPan)
+                    {
+                        _fState.SetValue(__instance, Enum.ToObject(_stateEnum, _stateIdle));
+                        if (_fTwoMoved != null) _fTwoMoved.SetValue(__instance, false);
+                        if (_fTwoPan != null) _fTwoPan.SetValue(__instance, false);
+                    }
                 }
             }
             catch (Exception e)
