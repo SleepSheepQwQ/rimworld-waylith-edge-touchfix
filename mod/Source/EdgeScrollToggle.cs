@@ -75,7 +75,6 @@ namespace EdgeTouchFix
                 }
                 new Harmony("ports1de.waylith.edgetouch").Patch(getter,
                     new HarmonyMethod(typeof(EdgeScrollToggle), "GetterPrefix"), null);
-                WarnOnce("hook", "edge-scroll toggle: registered lazy getter hook; PortUI patches install on first access");
             }
             catch (Exception ex)
             {
@@ -111,7 +110,6 @@ namespace EdgeTouchFix
                 }
                 new Harmony("ports1de.waylith.edgetouch").Patch(portUiPostfix,
                     new HarmonyMethod(typeof(EdgeScrollToggle), "NeutralizePortUiPostfix"), null);
-                WarnOnce("postfix", "edge-scroll toggle: neutralized PortUI TouchEdgeScroll postfix; Options EdgeScreenScroll now reads the real value");
 
                 _tCameraDriver = AccessTools.TypeByName("Verse.CameraDriver");
                 if (_tCameraDriver != null) _cameraDriverDollyField = AccessTools.Field(_tCameraDriver, "desiredDolly");
