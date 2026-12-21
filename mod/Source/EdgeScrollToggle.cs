@@ -43,7 +43,7 @@ namespace EdgeTouchFix
         private static readonly object Gate = new object();
         private static bool _registered;
         private static readonly System.Collections.Generic.HashSet<string> _warned = new System.Collections.Generic.HashSet<string>();
-        // Cached PrefsData access handles (resolved once in EnsureRegistered).
+        // Cached PrefsData access handles (resolved independently of PortUI loading).
         private static PropertyInfo _dataProp;
         private static FieldInfo _dataField;
 
@@ -89,11 +89,14 @@ namespace EdgeTouchFix
             lock (Gate)
             {
                 if (_registered) return;
-                _registered = true;
             }
 
             try
             {
+                // PrefsData handle resolution is decoupled from PortUI loading so that
+                // RealEdgeScreenScroll is available even if PortUI is not yet ready.
+                EnsurePrefsDataHandles();
+
                 _tLegacyControls = AccessTools.TypeByName("PortUI.LegacyMobileControls");
                 if (_tLegacyControls == null)
                 {
@@ -118,19 +121,28 @@ namespace EdgeTouchFix
 
                 PatchConsumer(_tCameraDriver, "CalculateCurInputDollyVect");
                 PatchConsumer(_tWorldDriver, "CalculateCurInputDollyVect");
-
-                // Cache PrefsData access handles once (RealEdgeScreenScroll reads them per call).
-                _tPrefsData = AccessTools.TypeByName("Verse.PrefsData");
-                if (_tPrefsData != null)
-                {
-                    _dataProp = AccessTools.Property(_tPrefs, "data");
-                    _dataField = AccessTools.Field(_tPrefs, "data");
-                }
             }
             catch (Exception ex)
             {
                 WarnOnce("register", "edge-scroll toggle: lazy registration failed: " + ex.Message);
+                return;
             }
+
+            // All key registrations succeeded; mark registered so subsequent calls are idempotent.
+            lock (Gate)
+            {
+                _registered = true;
+            }
+        }
+
+        // Resolves PrefsData access handles without depending on PortUI being loaded.
+        private static void EnsurePrefsDataHandles()
+        {
+            if (_tPrefsData != null) return;
+            _tPrefsData = AccessTools.TypeByName("Verse.PrefsData");
+            if (_tPrefsData == null) return;
+            _dataProp = AccessTools.Property(_tPrefs, "data");
+            _dataField = AccessTools.Field(_tPrefs, "data");
         }
 
         private static void PatchConsumer(Type type, string methodName)
