@@ -42,7 +42,10 @@ namespace EdgeTouchFix
     {
         private static readonly object Gate = new object();
         private static bool _registered;
-        private static bool _diagnosed;
+        private static readonly System.Collections.Generic.HashSet<string> _warned = new System.Collections.Generic.HashSet<string>();
+        // Cached PrefsData access handles (resolved once in EnsureRegistered).
+        private static PropertyInfo _dataProp;
+        private static FieldInfo _dataField;
 
         // Cached reflection handles (resolved once).
         private static Type _tPrefs;                 // Verse.Prefs
@@ -61,22 +64,22 @@ namespace EdgeTouchFix
                 _tPrefs = AccessTools.TypeByName("Verse.Prefs");
                 if (_tPrefs == null)
                 {
-                    WarnOnce("edge-scroll toggle: Verse.Prefs not found - patches disabled");
+                    WarnOnce("prefs", "edge-scroll toggle: Verse.Prefs not found - patches disabled");
                     return;
                 }
                 MethodInfo getter = AccessTools.PropertyGetter(_tPrefs, "EdgeScreenScroll");
                 if (getter == null)
                 {
-                    WarnOnce("edge-scroll toggle: Prefs.EdgeScreenScroll getter not found - patches disabled");
+                    WarnOnce("getter", "edge-scroll toggle: Prefs.EdgeScreenScroll getter not found - patches disabled");
                     return;
                 }
                 new Harmony("ports1de.waylith.edgetouch").Patch(getter,
                     new HarmonyMethod(typeof(EdgeScrollToggle), "GetterPrefix"), null);
-                WarnOnce("edge-scroll toggle: registered lazy getter hook; PortUI patches install on first access");
+                WarnOnce("hook", "edge-scroll toggle: registered lazy getter hook; PortUI patches install on first access");
             }
             catch (Exception ex)
             {
-                WarnOnce("edge-scroll toggle: hook failed: " + ex.Message);
+                WarnOnce("hook", "edge-scroll toggle: hook failed: " + ex.Message);
             }
         }
 
@@ -95,7 +98,7 @@ namespace EdgeTouchFix
                 _tLegacyControls = AccessTools.TypeByName("PortUI.LegacyMobileControls");
                 if (_tLegacyControls == null)
                 {
-                    WarnOnce("edge-scroll toggle: PortUI.LegacyMobileControls not found at first getter access - neutralization skipped");
+                    WarnOnce("portui", "edge-scroll toggle: PortUI.LegacyMobileControls not found at first getter access - neutralization skipped");
                     return;
                 }
                 _touchModeGetter = AccessTools.PropertyGetter(_tLegacyControls, "TouchMode");
@@ -103,12 +106,12 @@ namespace EdgeTouchFix
                 MethodInfo portUiPostfix = AccessTools.Method(_tLegacyControls, "TouchEdgeScroll");
                 if (portUiPostfix == null)
                 {
-                    WarnOnce("edge-scroll toggle: TouchEdgeScroll postfix not found - getter stays forced-false in touch mode");
+                    WarnOnce("postfix", "edge-scroll toggle: TouchEdgeScroll postfix not found - getter stays forced-false in touch mode");
                     return;
                 }
                 new Harmony("ports1de.waylith.edgetouch").Patch(portUiPostfix,
                     new HarmonyMethod(typeof(EdgeScrollToggle), "NeutralizePortUiPostfix"), null);
-                WarnOnce("edge-scroll toggle: neutralized PortUI TouchEdgeScroll postfix; Options EdgeScreenScroll now reads the real value");
+                WarnOnce("postfix", "edge-scroll toggle: neutralized PortUI TouchEdgeScroll postfix; Options EdgeScreenScroll now reads the real value");
 
                 _tCameraDriver = AccessTools.TypeByName("Verse.CameraDriver");
                 if (_tCameraDriver != null) _cameraDriverDollyField = AccessTools.Field(_tCameraDriver, "desiredDolly");
@@ -117,10 +120,18 @@ namespace EdgeTouchFix
 
                 PatchConsumer(_tCameraDriver, "CalculateCurInputDollyVect");
                 PatchConsumer(_tWorldDriver, "CalculateCurInputDollyVect");
+
+                // Cache PrefsData access handles once (RealEdgeScreenScroll reads them per call).
+                _tPrefsData = AccessTools.TypeByName("Verse.PrefsData");
+                if (_tPrefsData != null)
+                {
+                    _dataProp = AccessTools.Property(_tPrefs, "data");
+                    _dataField = AccessTools.Field(_tPrefs, "data");
+                }
             }
             catch (Exception ex)
             {
-                WarnOnce("edge-scroll toggle: lazy registration failed: " + ex.Message);
+                WarnOnce("register", "edge-scroll toggle: lazy registration failed: " + ex.Message);
             }
         }
 
@@ -128,7 +139,7 @@ namespace EdgeTouchFix
         {
             if (type == null)
             {
-                WarnOnce("edge-scroll toggle: consumer type not found - edge-scroll guard skipped");
+                WarnOnce("consumer", "edge-scroll toggle: consumer type not found - edge-scroll guard skipped");
                 return;
             }
             try
@@ -136,7 +147,7 @@ namespace EdgeTouchFix
                 MethodBase method = AccessTools.Method(type, methodName);
                 if (method == null)
                 {
-                    WarnOnce("edge-scroll toggle: method not found: " + type.FullName + "." + methodName);
+                    WarnOnce("consumer:" + type.FullName, "edge-scroll toggle: method not found: " + type.FullName + "." + methodName);
                     return;
                 }
                 new Harmony("ports1de.waylith.edgetouch").Patch(method,
@@ -144,7 +155,7 @@ namespace EdgeTouchFix
             }
             catch (Exception ex)
             {
-                WarnOnce("edge-scroll toggle: consumer patch skipped for " + type.FullName + ": " + ex.Message);
+                WarnOnce("consumer:" + type.FullName, "edge-scroll toggle: consumer patch skipped for " + type.FullName + ": " + ex.Message);
             }
         }
 
@@ -215,7 +226,6 @@ namespace EdgeTouchFix
         {
             try
             {
-                _tPrefsData = AccessTools.TypeByName("Verse.PrefsData");
                 if (_tPrefsData == null) return false;
                 object data = ReadPrefsData();
                 if (data == null) return false;
@@ -231,21 +241,18 @@ namespace EdgeTouchFix
 
         private static object ReadPrefsData()
         {
-            PropertyInfo prop = AccessTools.Property(_tPrefs, "data");
-            if (prop != null)
+            if (_dataProp != null)
             {
-                MethodInfo getter = prop.GetGetMethod() ?? AccessTools.PropertyGetter(_tPrefs, "data");
+                MethodInfo getter = _dataProp.GetGetMethod() ?? AccessTools.PropertyGetter(_tPrefs, "data");
                 if (getter != null) return getter.Invoke(null, null);
             }
-            FieldInfo field = AccessTools.Field(_tPrefs, "data");
-            if (field != null) return field.GetValue(null);
+            if (_dataField != null) return _dataField.GetValue(null);
             return null;
         }
 
-        private static void WarnOnce(string message)
+        private static void WarnOnce(string label, string message)
         {
-            if (_diagnosed) return;
-            _diagnosed = true;
+            if (!_warned.Add(label)) return;
             try
             {
                 Type logType = AccessTools.TypeByName("Verse.Log");
