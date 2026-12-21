@@ -57,8 +57,10 @@ namespace EdgeTouchFix
             // Order-independent restore: one below and one above PortUI's default
             // priority (0). Whichever executes after PortUI's postfix wins, so the
             // getter always yields the real saved value.
-            harmony.Patch(getter, null, new HarmonyMethod(typeof(EdgeScrollToggle), "RestoreGetter", -1000));
-            harmony.Patch(getter, null, new HarmonyMethod(typeof(EdgeScrollToggle), "RestoreGetter", 1000));
+            HarmonyMethod restoreLow = new HarmonyMethod(typeof(EdgeScrollToggle), "RestoreGetter");
+            HarmonyMethod restoreHigh = new HarmonyMethod(typeof(EdgeScrollToggle), "RestoreGetter");
+            harmony.Patch(getter, null, restoreLow, null, null, -1000);
+            harmony.Patch(getter, null, restoreHigh, null, null, 1000);
 
             // Touch-mode consumer guard: keep mouse edge-scroll inert on touch.
             PatchConsumer(harmony, "Verse.CameraDriver", "CalculateCurInputDollyVect", "desiredDolly", typeof(CameraDriver));
@@ -81,7 +83,8 @@ namespace EdgeTouchFix
                     Log.Warning("WTIO Edge Touch Fix: method not found: " + fullTypeName + "." + methodName);
                     return;
                 }
-                harmony.Patch(method, new HarmonyMethod(typeof(EdgeScrollToggle), "ConsumerPrefix", 0), null);
+                HarmonyMethod consumerPrefix = new HarmonyMethod(typeof(EdgeScrollToggle), "ConsumerPrefix");
+                harmony.Patch(method, consumerPrefix, null, null, null, 0);
             }
             catch (Exception ex)
             {
