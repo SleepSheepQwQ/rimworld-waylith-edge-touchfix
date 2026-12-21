@@ -1,23 +1,24 @@
 // WTIO Edge Touch Fix — 0.0.58 edge-gesture classification + stale two-finger state.
 //
 // Root cause (verified against decompiled PortUI 0.0.58, see docs/0.0.58-evidence.md):
-//   PortUI.Wtio.TouchUiPatches.IsUiPoint (~18028) classifies a point as UI when it is
-//   inside an active/recent Verse window OR inside PortUI.LegacyMobileControls.UiRegions()
-//   (portrait bar, gizmo grid, tab strip, quick-order/help buttons around TimeBarRect.x-70).
-//   Several of those chrome regions extend to the screen's left edge, so a bare MAP touch
-//   at the left edge is reported Ui=true. TouchGestureEngine.Down() stores that context and
-//   Move() then takes the UI branch (Move.cs:733-748): a vertical drag -> State.Scroll ->
+//   PortUI.Wtio.TouchUiPatches.IsUiPoint (private static bool IsUiPoint(float rawX, float rawY))
+//   classifies a point as UI when it is inside an active/recent Verse window OR inside
+//   PortUI.LegacyMobileControls.UiRegions() (portrait bar, gizmo grid, tab strip, quick-order/
+//   help buttons). Several of those chrome regions extend to the screen's left edge, so a bare
+//   MAP touch at the left edge is reported Ui=true. TouchGestureEngine.Down stores that context
+//   and Move() then takes the UI branch (Move.cs:733-748): a vertical drag -> State.Scroll ->
 //   TouchSignal.Scroll (camera zoom) and a horizontal swipe -> State.Drag -> DragBegin/DragMove
 //   (box select), instead of the map Pan / EdgeSwipe branch (Move.cs:714-731). That is exactly
 //   "竖向拖变缩放、水平滑变框选". A residual held pointer after a two-finger gesture adds the
 //   "second finger" feel (engine parks in State.Ignore; SecondUp cleanup below returns it to Idle).
 //
-// Fix (lowest risk, evidence-backed):
-//   1) Harmony prefix on IsUiPoint: a point in a narrow left-edge strip is NOT UI when no real
-//      Verse window and no horizontal scroll region covers it. Real windows (FloatMenu, popups)
-//      and genuine chrome still classify as UI because the original method runs for them.
-//   2) TouchGestureEngine.Down postfix re-checks the (now corrected) IsUiPoint and forces
-//      Ui=false for a bare map edge so Move() classifies it as Pan / EdgeSwipe.
+// Fix (lowest risk, evidence-backed, conservative):
+//   1) Harmony prefix on IsUiPoint: a point in a narrow left-edge strip (x < 24*dp, matching the
+//      engine's own EdgeSwipe threshold) is NOT UI unless a real Verse window, a horizontal scroll
+//      region, OR a PortUI UI region covers it. Real windows/sliders/portrait/gizmo still classify
+//      as UI because the original method runs for them (conservative region judgement).
+//   2) TouchGestureEngine.Down postfix re-checks the (corrected) IsUiPoint and forces Ui=false
+//      for a bare map edge so Move() classifies it as Pan / EdgeSwipe.
 //   3) TouchGestureEngine.SecondUp(long) postfix returns the engine to Idle (clearing twoMoved/
 //      twoPan) when the original leaves Ignore, so no residual two-finger state lingers. The
 //      Resume overload re-asserts Resume afterwards, so continued panning is preserved.
@@ -41,14 +42,10 @@ namespace EdgeTouchFix
     {
         internal const string HarmonyId = "ports1de.waylith.edgetouch";
 
-        // Kill switch for the SecondUp cleanup: /data/data/com.ports1de.waylith/files/game/agenttouchfix.edgetouch.nosecondup
+        // Kill switch for the SecondUp cleanup:
+        // /data/data/com.ports1de.waylith/files/game/agenttouchfix.edgetouch.nosecondup
         private const string NoSecondUpPath =
             "/data/data/com.ports1de.waylith/files/game/agenttouchfix.edgetouch.nosecondup";
-
-        // Raw-pixel width of the left-edge strip re-classified as map (not UI). Matches the
-        // engine's own EdgeSwipe threshold (x0 < 24*dp); kept conservative so real left-edge
-        // chrome is not stolen.
-        private const float EdgeStripPx = 24f;
 
         private static readonly Harmony H = new Harmony(HarmonyId);
 
@@ -57,15 +54,18 @@ namespace EdgeTouchFix
         private static FieldInfo _fState;     // state (State enum)
         private static FieldInfo _fTwoMoved;
         private static FieldInfo _fTwoPan;
+        private static FieldInfo _fDp;        // dp (density) used by the engine's edge threshold
         private static Type _stateEnum;
         private static int _stateIdle = -1;
         private static int _stateIgnore = -1;
+        private static float _dp = 1f;        // engine density; read lazily and cached
 
         // Verse / UnityEngine / PortUI handles used to re-derive real UI hit-testing.
         private static Type _tFind;
         private static PropertyInfo _pWindowStack;
         private static MethodInfo _mGetWindowAt;
         private static Type _tVector2;
+        private static Type _tRect;
         private static Type _tPrefs;
         private static PropertyInfo _pUIScale;
         private static Type _tScreen;
@@ -73,6 +73,7 @@ namespace EdgeTouchFix
         private static Type _tLegacyMobileControls;
         private static MethodInfo _mUiRegions;
         private static MethodInfo _mHorizontalScrollAt;
+        private static MethodInfo _mRectContains;
         private static Type _wtioTouchUiPatches;   // PortUI.Wtio.TouchUiPatches
         private static MethodInfo _mIsUiPoint;     // patched IsUiPoint(float,float)
 
@@ -92,6 +93,7 @@ namespace EdgeTouchFix
                 _fState = AccessTools.Field(_engine, "state");
                 _fTwoMoved = AccessTools.Field(_engine, "twoMoved");
                 _fTwoPan = AccessTools.Field(_engine, "twoPan");
+                _fDp = AccessTools.Field(_engine, "dp");
                 _stateEnum = _fState.FieldType;
                 _stateIdle = (int)Enum.Parse(_stateEnum, "Idle");
                 _stateIgnore = (int)Enum.Parse(_stateEnum, "Ignore");
@@ -159,6 +161,8 @@ namespace EdgeTouchFix
                 _mUiRegions = AccessTools.Method(_tLegacyMobileControls, "UiRegions");
                 _mHorizontalScrollAt = AccessTools.Method(_tLegacyMobileControls, "HorizontalScrollAt");
             }
+            _tRect = AccessTools.TypeByName("UnityEngine.Rect");
+            if (_tRect != null) _mRectContains = _tRect.GetMethod("Contains", new Type[] { _tVector2 });
         }
 
         private static void ResolveWtioClassifier()
@@ -169,18 +173,33 @@ namespace EdgeTouchFix
 
         // ---------------------------------------------------------------- helpers
 
+        private static float Dp()
+        {
+            if (_fDp == null || _dp <= 0f) return 1f;
+            try
+            {
+                float v = Convert.ToSingle(_fDp.GetValue(null));
+                if (v > 0f) _dp = v;
+            }
+            catch { }
+            return _dp <= 0f ? 1f : _dp;
+        }
+
         private static object WindowStackOrNull()
         {
             if (_pWindowStack == null) return null;
             try { return _pWindowStack.GetValue(null); } catch { return null; }
         }
 
-        private static bool RealWindowAt(float px, float py)
+        // IsUiPoint uses UI coords top-origin with NO y-flip: (rawX/uIScale, rawY/uIScale).
+        // Match that exactly so window hit-testing agrees with the patched classifier.
+        private static bool RealWindowAt(float rawX, float rawY)
         {
             if (_mGetWindowAt == null || _tVector2 == null) return false;
             try
             {
-                object point = Activator.CreateInstance(_tVector2, new object[] { px / UIScale(), (ScreenHeight() - py) / UIScale() });
+                float s = UIScale();
+                object point = Activator.CreateInstance(_tVector2, new object[] { rawX / s, rawY / s });
                 object ws = WindowStackOrNull();
                 if (ws == null) return false;
                 object window = _mGetWindowAt.Invoke(ws, new object[] { point });
@@ -189,31 +208,49 @@ namespace EdgeTouchFix
             catch { return false; }
         }
 
-        private static bool ScrollRegionAt(float px, float py)
+        private static bool ScrollRegionAt(float rawX, float rawY)
         {
             if (_mHorizontalScrollAt == null) return false;
             try
             {
-                return Convert.ToBoolean(_mHorizontalScrollAt.Invoke(null, new object[] { px, py }));
+                float s = UIScale();
+                // HorizontalScrollAt expects UI-scaled coords (it does Contains directly).
+                return Convert.ToBoolean(_mHorizontalScrollAt.Invoke(null, new object[] { rawX / s, rawY / s }));
             }
             catch { return false; }
         }
 
-        private static bool InLeftEdgeStrip(float rawX)
+        private static bool InPortUiRegion(float rawX, float rawY)
         {
-            return rawX >= 0f && rawX < EdgeStripPx;
+            if (_mUiRegions == null || _tVector2 == null || _mRectContains == null || _tRect == null) return false;
+            try
+            {
+                object regions = _mUiRegions.Invoke(null, null);
+                if (regions == null) return false;
+                Array array = regions as Array;
+                if (array == null) return false;
+                float s = UIScale();
+                object point = Activator.CreateInstance(_tVector2, new object[] { rawX / s, rawY / s });
+                for (int i = 0; i < array.Length; i++)
+                {
+                    object rect = array.GetValue(i);
+                    if (rect == null) continue;
+                    if ((bool)_mRectContains.Invoke(rect, new object[] { point })) return true;
+                }
+                return false;
+            }
+            catch { return false; }
+        }
+
+        private static bool IsRealUi(float rawX, float rawY)
+        {
+            return RealWindowAt(rawX, rawY) || ScrollRegionAt(rawX, rawY) || InPortUiRegion(rawX, rawY);
         }
 
         private static float UIScale()
         {
             if (_pUIScale == null) return 1f;
             try { return Convert.ToSingle(_pUIScale.GetValue(null)); } catch { return 1f; }
-        }
-
-        private static float ScreenHeight()
-        {
-            if (_pScreenHeight == null) return 1080f;
-            try { return Convert.ToSingle(_pScreenHeight.GetValue(null)); } catch { return 1080f; }
         }
 
         private static void WarnOnce(string m)
@@ -233,14 +270,15 @@ namespace EdgeTouchFix
         // ---------------------------------------------------------------- patches
 
         /// <summary>
-        /// A point in the narrow left-edge strip is not UI unless a real Verse window or a
-        /// horizontal scroll region covers it. Portrait/gizmo/quick-button chrome that merely
-        /// extends to x=0 no longer hijacks bare map touches; genuine windows and sliders
-        /// still classify as UI because the original method runs for them.
+        /// A point in the narrow left-edge strip (x &lt; 24*dp, the engine's own EdgeSwipe
+        /// threshold) is not UI unless a real Verse window, a horizontal scroll region, OR a
+        /// PortUI UI region covers it. Portrait/gizmo/windows that merely extend to x=0 keep
+        /// classifying as UI (conservative); only a bare map edge is reclassified as map.
         /// </summary>
         internal static bool IsUiPoint_Prefix(float rawX, float rawY, ref bool __result)
         {
-            if (InLeftEdgeStrip(rawX) && !RealWindowAt(rawX, rawY) && !ScrollRegionAt(rawX, rawY))
+            float edge = 24f * Dp();
+            if (rawX >= 0f && rawX < edge && !IsRealUi(rawX, rawY))
             {
                 __result = false;
                 return false;
@@ -249,20 +287,18 @@ namespace EdgeTouchFix
         }
 
         /// <summary>
-        /// After the original Down() stored the native context, ask the (corrected) IsUiPoint
-        /// whether the touch is really UI. For a bare map edge force Ui=false / HorizontalScroll
-        /// =false so Move() classifies it as Pan / EdgeSwipe instead of Scroll (zoom) / Drag
-        /// (box select).
+        /// After the original Down(px, py, time, current) stored the native context, ask the
+        /// (corrected) IsUiPoint whether the touch is really UI. For a bare map edge force
+        /// Ui=false / HorizontalScroll=false so Move() classifies it as Pan / EdgeSwipe instead
+        /// of Scroll (zoom) / Drag (box select).
         /// </summary>
-        internal static void Down_Postfix(object __instance, float px, float py, long time)
+        internal static void Down_Postfix(object __instance, float px, float py, long time, object current)
         {
-            if (__instance == null || _fContext == null || _fContext.FieldType == null) return;
+            if (__instance == null || current == null) return;
             if (IsUiPointViaReflection(px, py)) return;   // genuine UI: leave native classification alone
 
             try
             {
-                object current = _fContext.GetValue(__instance);
-                if (current == null) return;
                 Type ctxType = current.GetType();
                 bool ui = ReadBool(ctxType, current, "Ui");
                 bool hscroll = ReadBool(ctxType, current, "HorizontalScroll");
