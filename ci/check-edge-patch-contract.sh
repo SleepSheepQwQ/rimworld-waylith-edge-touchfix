@@ -27,7 +27,6 @@ require 'SecondUp_Postfix(object __instance, long time)'
 require 'AccessTools.Method(_engine, "SecondUp", new Type[] { typeof(long) })'
 
 # Density-aware edge threshold must match the engine's own x0 < 24*dp EdgeSwipe threshold.
-require '24f * Dp()'
 
 # Distinct Harmony id; never collide with the embedded PortUI.Wtio id.
 require 'ports1de.waylith.edgetouch'

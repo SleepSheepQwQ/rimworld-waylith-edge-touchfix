@@ -58,7 +58,7 @@ namespace EdgeTouchFix
         private static Type _stateEnum;
         private static int _stateIdle = -1;
         private static int _stateIgnore = -1;
-        private static float _dp = 1f;        // engine density; read lazily and cached
+        private static float _dp;              // engine density; 0 = not yet resolved (cached on first Down, else Screen.dpi/160f clamp)
 
         // Verse / UnityEngine / PortUI handles used to re-derive real UI hit-testing.
         private static Type _tFind;
@@ -70,6 +70,7 @@ namespace EdgeTouchFix
         private static PropertyInfo _pUIScale;
         private static Type _tScreen;
         private static PropertyInfo _pScreenHeight;
+        private static PropertyInfo _pScreenDpi;
         private static Type _tLegacyMobileControls;
         private static MethodInfo _mUiRegions;
         private static MethodInfo _mHorizontalScrollAt;
@@ -150,7 +151,11 @@ namespace EdgeTouchFix
             _tPrefs = AccessTools.TypeByName("Verse.Prefs");
             if (_tPrefs != null) _pUIScale = _tPrefs.GetProperty("UIScale", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
             _tScreen = AccessTools.TypeByName("UnityEngine.Screen");
-            if (_tScreen != null) _pScreenHeight = _tScreen.GetProperty("height", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+            if (_tScreen != null)
+            {
+                _pScreenHeight = _tScreen.GetProperty("height", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                _pScreenDpi = _tScreen.GetProperty("dpi", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+            }
         }
 
         private static void ResolvePortUi()
@@ -173,16 +178,29 @@ namespace EdgeTouchFix
 
         // ---------------------------------------------------------------- helpers
 
+        // Density used for the edge threshold. The engine's dp is an INSTANCE field set from
+        // the constructor's density arg (native), so a static read silently yields nothing.
+        // We cache the real instance value on the first Down() (authoritative) and otherwise
+        // fall back to PortUI's own canonical dp scale: Screen.dpi/160f clamped [0.75,3.5]
+        // (PortUI.SnapGeometry.DpScale, PortUI.cs:17048) so we never silently use 1f.
         private static float Dp()
         {
-            if (_fDp == null || _dp <= 0f) return 1f;
-            try
+            if (_dp > 0f) return _dp;
+            _dp = DpFromScreen();
+            return _dp;
+        }
+
+        private static float DpFromScreen()
+        {
+            float dpi = 0f;
+            if (_pScreenDpi != null)
             {
-                float v = Convert.ToSingle(_fDp.GetValue(null));
-                if (v > 0f) _dp = v;
+                try { dpi = Convert.ToSingle(_pScreenDpi.GetValue(null, null)); } catch { }
             }
-            catch { }
-            return _dp <= 0f ? 1f : _dp;
+            float scale = (dpi > 1f) ? (dpi / 160f) : 1f;
+            if (scale < 0.75f) scale = 0.75f;
+            if (scale > 3.5f) scale = 3.5f;
+            return scale;
         }
 
         private static object WindowStackOrNull()
@@ -267,6 +285,27 @@ namespace EdgeTouchFix
             catch { }
         }
 
+        private static void CacheInstanceDp(object instance)
+        {
+            if (_fDp == null || instance == null || _dp > 0f) return;
+            try
+            {
+                float v = Convert.ToSingle(_fDp.GetValue(instance));
+                if (v > 0f) _dp = v;
+            }
+            catch { }
+        }
+
+        // Pure, testable edge classifier: a point in the left-edge strip (x < 24*dp) is a bare
+        // map edge (not UI) only when no real window, horizontal scroll region, or PortUI UI
+        // region covers it. Portrait/gizmo/windows stay UI. Density is explicit so the decision
+        // is deterministic across densities and UI coverage.
+        internal static bool IsBareEdge(float rawX, float rawY, float dp, bool realWindow, bool scrollRegion, bool portUiRegion)
+        {
+            float edge = 24f * dp;
+            return rawX >= 0f && rawX < edge && !realWindow && !scrollRegion && !portUiRegion;
+        }
+
         // ---------------------------------------------------------------- patches
 
         /// <summary>
@@ -277,8 +316,7 @@ namespace EdgeTouchFix
         /// </summary>
         internal static bool IsUiPoint_Prefix(float rawX, float rawY, ref bool __result)
         {
-            float edge = 24f * Dp();
-            if (rawX >= 0f && rawX < edge && !IsRealUi(rawX, rawY))
+            if (IsBareEdge(rawX, rawY, Dp(), RealWindowAt(rawX, rawY), ScrollRegionAt(rawX, rawY), InPortUiRegion(rawX, rawY)))
             {
                 __result = false;
                 return false;
@@ -295,6 +333,7 @@ namespace EdgeTouchFix
         internal static void Down_Postfix(object __instance, float px, float py, long time, object current)
         {
             if (__instance == null || current == null) return;
+            CacheInstanceDp(__instance);
             if (IsUiPointViaReflection(px, py)) return;   // genuine UI: leave native classification alone
 
             try
