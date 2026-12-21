@@ -1,27 +1,37 @@
 // WTIO Edge Touch Fix — 0.0.58 edge-gesture classification + stale two-finger state.
 //
 // Root cause (verified against decompiled PortUI 0.0.58, see docs/0.0.58-evidence.md):
-//   PortUI.Wtio.TouchUiPatches.IsUiPoint (private static bool IsUiPoint(float rawX, float rawY))
-//   classifies a point as UI when it is inside an active/recent Verse window OR inside
-//   PortUI.LegacyMobileControls.UiRegions() (portrait bar, gizmo grid, tab strip, quick-order/
-//   help buttons). Several of those chrome regions extend to the screen's left edge, so a bare
-//   MAP touch at the left edge is reported Ui=true. TouchGestureEngine.Down stores that context
-//   and Move() then takes the UI branch (Move.cs:733-748): a vertical drag -> State.Scroll ->
-//   TouchSignal.Scroll (camera zoom) and a horizontal swipe -> State.Drag -> DragBegin/DragMove
-//   (box select), instead of the map Pan / EdgeSwipe branch (Move.cs:714-731). That is exactly
-//   "竖向拖变缩放、水平滑变框选". A residual held pointer after a two-finger gesture adds the
-//   "second finger" feel (engine parks in State.Ignore; SecondUp cleanup below returns it to Idle).
+//   PortUI.Wtio.TouchUiPatches.IsUiPoint (private static bool IsUiPoint(float rawX, float rawY),
+//   PortUI.cs:18028) classifies a point as UI in this order: UIScale/out-of-bounds -> active
+//   Verse window -> IsInRecentWindow (200ms recent windows) -> IsInPortUiRegions (portrait bar,
+//   gizmo grid, tab strip, quick-order/help buttons). It does NOT consult HorizontalScrollAt.
+//   Some chrome regions extend to the screen's left edge, so a bare MAP touch at the left edge is
+//   reported Ui=true. TouchGestureEngine.Down stores that context and Move() then takes the UI
+//   branch (Move.cs:733-748): a vertical drag -> State.Scroll -> TouchSignal.Scroll (camera zoom)
+//   and a horizontal swipe -> State.Drag -> DragBegin/DragMove (box select), instead of the map
+//   Pan / EdgeSwipe branch (Move.cs:714-731). That is exactly "竖向拖变缩放、水平滑变框选". A
+//   residual held pointer after a two-finger gesture adds the "second finger" feel (engine parks
+//   in State.Ignore; SecondUp cleanup below returns it to Idle).
 //
-// Fix (lowest risk, evidence-backed, conservative):
-//   1) Harmony prefix on IsUiPoint: a point in a narrow left-edge strip (x < 24*dp, matching the
-//      engine's own EdgeSwipe threshold) is NOT UI unless a real Verse window, a horizontal scroll
-//      region, OR a PortUI UI region covers it. Real windows/sliders/portrait/gizmo still classify
-//      as UI because the original method runs for them (conservative region judgement).
-//   2) TouchGestureEngine.Down postfix re-checks the (corrected) IsUiPoint and forces Ui=false
-//      for a bare map edge so Move() classifies it as Pan / EdgeSwipe.
+// Fix (conservative, evidence-backed):
+//   1) Harmony prefix on IsUiPoint: delegate to the native classifier FIRST (preserving its
+//      recent-window/UI semantics), and only override to "not UI" when the native result is
+//      already false AND the point is in the narrow left-edge strip (x < 24*dp, the engine's own
+//      EdgeSwipe threshold). Any exception in the coverage checks fails safe to the native result
+//      (UI), so a misclassification can never turn a real UI touch into a map touch.
+//   2) TouchGestureEngine.Down postfix re-checks the (corrected) IsUiPoint and forces Ui=false /
+//      HorizontalScroll=false for a bare map edge so Move() classifies it as Pan / EdgeSwipe.
 //   3) TouchGestureEngine.SecondUp(long) postfix returns the engine to Idle (clearing twoMoved/
 //      twoPan) when the original leaves Ignore, so no residual two-finger state lingers. The
-//      Resume overload re-asserts Resume afterwards, so continued panning is preserved.
+//      Resume overload re-asserts Resume afterwards, so continued panning is preserved. We do NOT
+//      touch context/twoX/twoY/twoDistance/twoUi (SecondDown resets them; clearing them could
+//      break the Resume handoff).
+//
+// Density: TouchGestureEngine.dp is an INSTANCE field set from the constructor's density arg
+//   (native), so a static read silently yields nothing. We cache the real instance value on the
+//   first Down() (authoritative) and it ALWAYS wins once available; the Screen.dpi/160f clamp
+//   [0.75,3.5] (PortUI.SnapGeometry.DpScale, PortUI.cs:17048) is only the first-frame fallback
+//   before any instance value is known.
 //
 // Coexistence: PortUI 0.0.58 embeds its fixes under Harmony id "ports1de.waylith.touch" and does
 //   NOT patch TouchGestureEngine or IsUiPoint's edge behaviour. This layer uses a distinct id
@@ -58,7 +68,8 @@ namespace EdgeTouchFix
         private static Type _stateEnum;
         private static int _stateIdle = -1;
         private static int _stateIgnore = -1;
-        private static float _dp;              // engine density; 0 = not yet resolved (cached on first Down, else Screen.dpi/160f clamp)
+        private static float _dp;              // engine density; 0 = not yet resolved
+        private static bool _dpResolved;       // true once a real instance dp (or Screen fallback) is cached
 
         // Verse / UnityEngine / PortUI handles used to re-derive real UI hit-testing.
         private static Type _tFind;
@@ -78,7 +89,8 @@ namespace EdgeTouchFix
         private static Type _wtioTouchUiPatches;   // PortUI.Wtio.TouchUiPatches
         private static MethodInfo _mIsUiPoint;     // patched IsUiPoint(float,float)
 
-        private static bool _warned;
+        // Per-label "warn once" set so a failure on one path does not silence diagnostics on others.
+        private static readonly System.Collections.Generic.HashSet<string> _warned = new System.Collections.Generic.HashSet<string>();
 
         static EdgeTouchFixPatches()
         {
@@ -87,7 +99,7 @@ namespace EdgeTouchFix
                 _engine = ResolveEngine();
                 if (_engine == null)
                 {
-                    WarnOnce("Ports1de.TouchGestureEngine not found - edge-touch patches disabled");
+                    WarnOnce("bootstrap", "Ports1de.TouchGestureEngine not found - edge-touch patches disabled");
                     return;
                 }
                 _fContext = AccessTools.Field(_engine, "context");
@@ -111,7 +123,7 @@ namespace EdgeTouchFix
             }
             catch (Exception e)
             {
-                WarnOnce("edge-touch bootstrap failed: " + e.Message);
+                WarnOnce("bootstrap", "edge-touch bootstrap failed: " + e.Message);
             }
         }
 
@@ -119,12 +131,12 @@ namespace EdgeTouchFix
         {
             if (original == null)
             {
-                WarnOnce("skipped (target not found): " + label);
+                WarnOnce("patch:" + label, "skipped (target not found): " + label);
                 return;
             }
             if (prefix == null && postfix == null)
             {
-                WarnOnce("skipped (patch method missing): " + label);
+                WarnOnce("patch:" + label, "skipped (patch method missing): " + label);
                 return;
             }
             H.Patch(original, prefix == null ? null : new HarmonyMethod(prefix), postfix == null ? null : new HarmonyMethod(postfix));
@@ -180,15 +192,15 @@ namespace EdgeTouchFix
 
         // ---------------------------------------------------------------- helpers
 
-        // Density used for the edge threshold. The engine's dp is an INSTANCE field set from
-        // the constructor's density arg (native), so a static read silently yields nothing.
-        // We cache the real instance value on the first Down() (authoritative) and otherwise
-        // fall back to PortUI's own canonical dp scale: Screen.dpi/160f clamped [0.75,3.5]
-        // (PortUI.SnapGeometry.DpScale, PortUI.cs:17048) so we never silently use 1f.
+        // Density used for the edge threshold. The engine's dp is an INSTANCE field set from the
+        // constructor's density arg (native), so a static read silently yields nothing. The real
+        // instance value (cached on the first Down) always wins once available; the Screen.dpi/160f
+        // clamp [0.75,3.5] (PortUI.SnapGeometry.DpScale) is only the first-frame fallback.
         private static float Dp()
         {
-            if (_dp > 0f) return _dp;
+            if (_dpResolved) return _dp;
             _dp = DpFromScreen();
+            _dpResolved = true;
             return _dp;
         }
 
@@ -205,6 +217,23 @@ namespace EdgeTouchFix
             return scale;
         }
 
+        // Cache the real instance dp from the engine. Once a positive instance value is seen it
+        // permanently overrides the Screen fallback (Dp() short-circuits on _dpResolved).
+        private static void CacheInstanceDp(object instance)
+        {
+            if (_fDp == null || instance == null) return;
+            try
+            {
+                float v = Convert.ToSingle(_fDp.GetValue(instance));
+                if (v > 0f)
+                {
+                    _dp = v;
+                    _dpResolved = true;
+                }
+            }
+            catch { }
+        }
+
         private static object WindowStackOrNull()
         {
             if (_pWindowStack == null) return null;
@@ -212,7 +241,6 @@ namespace EdgeTouchFix
         }
 
         // IsUiPoint uses UI coords top-origin with NO y-flip: (rawX/uIScale, rawY/uIScale).
-        // Match that exactly so window hit-testing agrees with the patched classifier.
         private static bool RealWindowAt(float rawX, float rawY)
         {
             if (_mGetWindowAt == null || _tVector2 == null) return false;
@@ -234,7 +262,6 @@ namespace EdgeTouchFix
             try
             {
                 float s = UIScale();
-                // HorizontalScrollAt expects UI-scaled coords (it does Contains directly).
                 return Convert.ToBoolean(_mHorizontalScrollAt.Invoke(null, new object[] { rawX / s, rawY / s }));
             }
             catch { return false; }
@@ -273,35 +300,22 @@ namespace EdgeTouchFix
             try { return Convert.ToSingle(_pUIScale.GetValue(null)); } catch { return 1f; }
         }
 
-        private static void WarnOnce(string m)
+        private static void WarnOnce(string label, string m)
         {
-            if (_warned) return;
-            _warned = true;
+            if (!_warned.Add(label)) return;
             try
             {
                 Type t = AccessTools.TypeByName("Verse.Log");
                 if (t == null) return;
                 MethodInfo mi = AccessTools.Method(t, "Error");
-                if (mi != null) mi.Invoke(null, new object[] { "[WTIO-Edge] " + m });
-            }
-            catch { }
-        }
-
-        private static void CacheInstanceDp(object instance)
-        {
-            if (_fDp == null || instance == null || _dp > 0f) return;
-            try
-            {
-                float v = Convert.ToSingle(_fDp.GetValue(instance));
-                if (v > 0f) _dp = v;
+                if (mi != null) mi.Invoke(null, new object[] { "[WTIO-Edge][" + label + "] " + m });
             }
             catch { }
         }
 
         // Pure, testable edge classifier: a point in the left-edge strip (x < 24*dp) is a bare
         // map edge (not UI) only when no real window, horizontal scroll region, or PortUI UI
-        // region covers it. Portrait/gizmo/windows stay UI. Density is explicit so the decision
-        // is deterministic across densities and UI coverage.
+        // region covers it. Density is explicit so the decision is deterministic.
         internal static bool IsBareEdge(float rawX, float rawY, float dp, bool realWindow, bool scrollRegion, bool portUiRegion)
         {
             float edge = 24f * dp;
@@ -311,16 +325,29 @@ namespace EdgeTouchFix
         // ---------------------------------------------------------------- patches
 
         /// <summary>
-        /// A point in the narrow left-edge strip (x &lt; 24*dp, the engine's own EdgeSwipe
-        /// threshold) is not UI unless a real Verse window, a horizontal scroll region, OR a
-        /// PortUI UI region covers it. Portrait/gizmo/windows that merely extend to x=0 keep
-        /// classifying as UI (conservative); only a bare map edge is reclassified as map.
+        /// Delegate to the native IsUiPoint first (preserving its active-window / 200ms-recent-window
+        /// / PortUI-region semantics). Only override to "not UI" when the native result is already
+        /// false AND the point is in the narrow left-edge strip (x &lt; 24*dp). Any exception in the
+        /// coverage checks fails safe to the native result (UI), so a real UI touch can never be
+        /// turned into a map touch.
         /// </summary>
         internal static bool IsUiPoint_Prefix(float rawX, float rawY, ref bool __result)
         {
-            if (IsBareEdge(rawX, rawY, Dp(), RealWindowAt(rawX, rawY), ScrollRegionAt(rawX, rawY), InPortUiRegion(rawX, rawY)))
+            bool native = IsUiPointViaReflection(rawX, rawY);
+            if (native) return true;   // native already says UI (window / recent window / region): keep it
+
+            try
             {
-                __result = false;
+                if (IsBareEdge(rawX, rawY, Dp(), RealWindowAt(rawX, rawY), ScrollRegionAt(rawX, rawY), InPortUiRegion(rawX, rawY)))
+                {
+                    __result = false;
+                    return false;
+                }
+            }
+            catch
+            {
+                // Fail safe: coverage checks failed, keep the native (UI) result.
+                __result = true;
                 return false;
             }
             return true;
@@ -351,7 +378,7 @@ namespace EdgeTouchFix
             }
             catch (Exception e)
             {
-                WarnOnce("Down context correction failed: " + e.Message);
+                WarnOnce("down", "Down context correction failed: " + e.Message);
             }
         }
 
@@ -379,8 +406,9 @@ namespace EdgeTouchFix
         /// remaining finger. When the original leaves Ignore (no Resume handoff) return the
         /// engine to Idle and clear twoMoved/twoPan so no residual two-finger state lingers and
         /// the next Up() does not feel like a held "second finger". The Resume overload re-asserts
-        /// Resume after calling this, so continued panning is preserved. Disabled by
-        /// agenttouchfix.edgetouch.nosecondup.
+        /// Resume after calling this, so continued panning is preserved. We deliberately do NOT
+        /// touch context/twoX/twoY/twoDistance/twoUi: SecondDown resets them, and clearing them
+        /// could break the Resume handoff. Disabled by agenttouchfix.edgetouch.nosecondup.
         /// </summary>
         internal static void SecondUp_Postfix(object __instance, long time)
         {
@@ -399,7 +427,7 @@ namespace EdgeTouchFix
             }
             catch (Exception e)
             {
-                WarnOnce("SecondUp cleanup failed: " + e.Message);
+                WarnOnce("secondup", "SecondUp cleanup failed: " + e.Message);
             }
         }
     }
