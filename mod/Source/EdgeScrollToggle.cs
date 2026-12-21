@@ -9,11 +9,14 @@
 //   ON (PrefsData.edgeScreenScroll = true).
 //
 // Fix (order-independent):
-//   A prefix on the same getter supplies the real saved value and returns false,
-//   which suppresses the original getter and PortUI's postfix (which forces false
-//   in touch mode). A prefix always runs before any postfix, so the getter always
-//   yields the real value regardless of patch order. Reading the backing
-//   PrefsData.edgeScreenScroll field (not the getter) avoids recursion.
+//   Harmony runs prefix -> original -> postfix. A prefix on the getter returning
+//   false only skips the original getter; PortUI's postfix still runs afterwards
+//   and overwrites __result with false. So we instead patch PortUI's postfix
+//   METHOD ITSELF (PortUI.LegacyMobileControls.TouchEdgeScroll, a private static
+//   void(ref bool)) with a prefix that returns false. A prefix always runs
+//   before the original method and any postfix, so PortUI's forced-false postfix
+//   is suppressed no matter which order the two layers patch in. The original
+//   getter then runs normally and yields the real saved value.
 //
 //   Additive consumer guard: in touch mode the two mouse edge-scroll consumers
 //   (CameraDriver / WorldCameraDriver) return their base dolly vector and skip
@@ -31,7 +34,6 @@ namespace EdgeTouchFix
     [StaticConstructorOnStartup]
     internal class EdgeScrollToggle
     {
-
         static EdgeScrollToggle()
         {
             try
@@ -48,18 +50,22 @@ namespace EdgeTouchFix
         {
             Harmony harmony = new Harmony("ports1de.waylith.edgetouch");
 
-            MethodInfo getter = AccessTools.PropertyGetter(typeof(Prefs), "EdgeScreenScroll");
-            if (getter == null)
+            // Neutralize PortUI's forced-false postfix on the getter. Resolving the
+            // method by name (AccessTools covers non-public) is enough; a prefix
+            // that returns false suppresses the postfix regardless of patch order.
+            Type legacyControls = FindType("PortUI.LegacyMobileControls");
+            if (legacyControls == null)
             {
-                Log.Warning("WTIO Edge Touch Fix: Prefs.EdgeScreenScroll getter not found");
+                Log.Warning("WTIO Edge Touch Fix: PortUI.LegacyMobileControls not found");
                 return;
             }
-
-            // Restore the getter with a prefix that supplies the real saved value and
-            // returns false, which suppresses the original getter AND PortUI's
-            // postfix (which forces false in touch mode). A prefix always runs
-            // before any postfix, so this is independent of patch order.
-            harmony.Patch(getter, new HarmonyMethod(typeof(EdgeScrollToggle), "GetterPrefix"), null);
+            MethodInfo portUiPostfix = AccessTools.Method(legacyControls, "TouchEdgeScroll");
+            if (portUiPostfix == null)
+            {
+                Log.Warning("WTIO Edge Touch Fix: TouchEdgeScroll postfix not found");
+                return;
+            }
+            harmony.Patch(portUiPostfix, new HarmonyMethod(typeof(EdgeScrollToggle), "NeutralizePortUiPostfix"), null);
 
             // Touch-mode consumer guard: keep mouse edge-scroll inert on touch.
             PatchConsumer(harmony, "Verse.CameraDriver", "CalculateCurInputDollyVect", typeof(CameraDriver));
@@ -90,39 +96,12 @@ namespace EdgeTouchFix
             }
         }
 
-        private static bool GetterPrefix(ref bool __result)
+        // Suppress PortUI.LegacyMobileControls.TouchEdgeScroll (the postfix that
+        // forces the getter to false in touch mode). Returning false skips that
+        // postfix, so the original getter runs and returns the real saved value.
+        private static bool NeutralizePortUiPostfix(ref bool __result)
         {
-            __result = RealEdgeScreenScroll();
             return false;
-        }
-
-        private static bool RealEdgeScreenScroll()
-        {
-            try
-            {
-                object data = ReadPrefsData();
-                if (data == null) return false;
-                FieldInfo field = AccessTools.Field(data.GetType(), "edgeScreenScroll");
-                if (field == null) return false;
-                return (bool)field.GetValue(data);
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private static object ReadPrefsData()
-        {
-            PropertyInfo prop = AccessTools.Property(typeof(Prefs), "data");
-            if (prop != null)
-            {
-                MethodInfo getter = prop.GetGetMethod() ?? AccessTools.PropertyGetter(typeof(Prefs), "data");
-                if (getter != null) return getter.Invoke(null, null);
-            }
-            FieldInfo field = AccessTools.Field(typeof(Prefs), "data");
-            if (field != null) return field.GetValue(null);
-            return null;
         }
 
         private static bool ConsumerPrefix(object __instance, ref Vector2 __result)
