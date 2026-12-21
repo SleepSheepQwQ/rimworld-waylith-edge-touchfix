@@ -1,0 +1,34 @@
+# WTIO Edge Touch Fix — build and verification notes
+
+Current build and verification record for the Waylith 0.0.58 port.
+
+## Identity
+
+| item | value |
+|---|---|
+| Mod | `WTIO Edge Touch Fix` |
+| packageId | `sleepsheep.waylith.edgetouch` |
+| Project | `mod/AgentTouchFix.csproj` |
+| Assembly | `WTIOEdgeTouchFix.dll` |
+| Version | `0.1.0` (skeleton) |
+| Target | RimWorld 1.7 / Waylith Android `0.0.58` (`com.ports1de.waylith`) |
+| License | MIT |
+
+This is the successor of the archived 0.0.47 fix (`SleepSheepQwQ/rimworld-waylith-touchfix`),
+whose fixes were absorbed into PortUI as `PortUI.Wtio.*`. See `docs/0.0.58-evidence.md`.
+
+## Build
+
+```sh
+bash ci/fetch-dlls.sh v0.0.58   # requires a v0.0.58 DLL release, or a local dlls/ checkout
+dotnet build mod/AgentTouchFix.csproj -c Release -v minimal
+```
+
+Expected output: `mod/bin/Release/WTIOEdgeTouchFix.dll`.
+
+## CI gates
+
+- `build-mod`: build, stage, zip, localization-key and no-game-assembly assertions.
+- `contract-0058`: decompile and assert the real 0.0.58 input-layer contracts and the
+  embedded-Wtio coexistence precondition.
+- (later) `unit-tests`, `host`, `headless`, and the real-device gate.

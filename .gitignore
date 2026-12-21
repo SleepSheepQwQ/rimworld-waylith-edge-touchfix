@@ -1,0 +1,10 @@
+# runtime DLLs are fetched from the released rimworld-waylith-dlls repo, never committed
+dlls/
+# dotnet build output
+**/bin/
+**/obj/
+# headless / CI run directories
+run/
+out/
+# local evidence caches
+.evidence/
