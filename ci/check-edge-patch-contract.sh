@@ -22,7 +22,8 @@ require 'PortUI.LegacyMobileControls'
 # The postfix MUST declare all four original params (Harmony binds by position); a missing
 # TouchContext param fails binding and silently disables the Down correction.
 require 'Down_Postfix(object __instance, float px, float py, long time, object current)'
-require 'AccessTools.Method(_engine, "Down")'
+# Down is bound with explicit parameter types (float,float,long,TouchContext) to avoid overload mis-binding.
+require 'AccessTools.Method(_engine, "Down", new Type[]'
 require 'SecondUp_Postfix(object __instance, long time)'
 require 'AccessTools.Method(_engine, "SecondUp", new Type[] { typeof(long) })'
 

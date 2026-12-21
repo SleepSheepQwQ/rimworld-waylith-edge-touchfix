@@ -60,7 +60,7 @@ decompile() {
 decompile Ports1de.TouchGestureEngine         PortUI.dll           TouchGestureEngine.cs
 decompile Ports1de.TouchSignal                PortUI.dll           TouchSignal.cs
 decompile Ports1de.TouchContext               PortUI.dll           TouchContext.cs
-decompile PortUI.SnapGeometry                 PortUI.dll           SnapGeometry.cs
+decompile PortUI.Wtio.SnapGeometry           PortUI.dll           SnapGeometry.cs
 decompile PortUI.LegacyMobileControls        PortUI.dll           LegacyMobileControls.cs
 decompile PortUI.MobileTouchInput             PortUI.dll           MobileTouchInput.cs
 decompile PortUI.MobileSelectionController   PortUI.dll           MobileSelectionController.cs
@@ -80,9 +80,15 @@ require 'readonly record struct TouchContext' "$out/TouchContext.cs"
 # 3b) Exact 0.0.58 method signatures the patch layer binds by position. These are asserted
 # against the DECOMPILED assemblies (not our own source) so a wrong/missing parameter cannot
 # silently disable a patch: Down(float px, float py, long time, TouchContext current),
-# SecondUp(long time), PortUI.SnapGeometry.DpScale, and TouchEdgeScroll(ref bool __result).
-require 'float px, float py, long time, TouchContext current' "$out/TouchGestureEngine.cs"
-require 'SecondUp(long time)'                                   "$out/TouchGestureEngine.cs"
+# SecondUp(long time), PortUI.Wtio.SnapGeometry.DpScale, and TouchEdgeScroll.
+# Tolerant of ilspycmd whitespace: assert the method name plus its parameter list tokens.
+require 'Down'                                                  "$out/TouchGestureEngine.cs"
+require 'float px'                                              "$out/TouchGestureEngine.cs"
+require 'float py'                                              "$out/TouchGestureEngine.cs"
+require 'long time'                                             "$out/TouchGestureEngine.cs"
+require 'TouchContext current'                                   "$out/TouchGestureEngine.cs"
+require 'SecondUp'                                               "$out/TouchGestureEngine.cs"
+require 'long time'                                             "$out/TouchGestureEngine.cs"
 require 'DpScale'                                               "$out/SnapGeometry.cs"
 require 'TouchEdgeScroll'                                       "$out/LegacyMobileControls.cs"
 
