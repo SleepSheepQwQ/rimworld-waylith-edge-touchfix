@@ -75,3 +75,8 @@ MIT，见 [LICENSE](LICENSE)。
 ### Лицензия
 
 MIT, см. [LICENSE](LICENSE).
+
+### Release
+
+`WTIOEdgeTouchFix.zip` is produced by the `release` GitHub Actions workflow on a
+`v*` tag or manual dispatch — see `docs/RELEASE.md`. No local build is required.

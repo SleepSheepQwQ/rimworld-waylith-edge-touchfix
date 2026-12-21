@@ -1,0 +1,105 @@
+name: release
+
+# Packaging release for WTIO Edge Touch Fix. Runs on a version tag (v*) or manual
+# dispatch. Builds the mod against the real Waylith 0.0.58 DLLs, verifies
+# localization keys, packages WTIOEdgeTouchFix.zip, uploads it as a workflow
+# artifact, and attaches it to a GitHub release. No local compile dependency.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore DLL cache
+        uses: actions/cache@v4
+        with:
+          path: dlls
+          key: dlls-v0.0.58
+          restore-keys: dlls-v0.0.58-
+
+      - name: Fetch runtime DLLs from release
+        run: bash ci/fetch-dlls.sh v0.0.58
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build WTIO Edge Touch Fix
+        run: dotnet build mod/AgentTouchFix.csproj -c Release -v minimal
+
+      - name: Stage mod folder
+        run: |
+          set -euo pipefail
+          OUT=dist/WTIOEdgeTouchFix
+          rm -rf dist
+          mkdir -p "$OUT/Assemblies" "$OUT/About" "$OUT/Languages"
+          cp mod/About.xml "$OUT/About/About.xml"
+          cp mod/bin/Release/WTIOEdgeTouchFix.dll "$OUT/Assemblies/WTIOEdgeTouchFix.dll"
+          cp -R mod/Languages/. "$OUT/Languages/"
+          if ls "$OUT/Assemblies" | grep -qiE 'Assembly-CSharp|RwHost|PortUI|0Harmony'; then
+            echo "ERROR: vanilla/game assembly staged into the mod"; exit 1
+          fi
+          ls -lR "$OUT"
+
+      - name: Verify localization keys
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          langs = ("English", "ChineseSimplified", "Russian")
+          root = Path("dist/WTIOEdgeTouchFix/Languages")
+          sets = {}
+          for lang in langs:
+              path = root / lang / "Keyed" / "WTIO_Edge.xml"
+              if not path.is_file():
+                  raise SystemExit(f"ERROR: missing translation file: {path}")
+              entries = {node.tag: (node.text or "").strip() for node in ET.parse(path).getroot()}
+              if not entries or any(not value for value in entries.values()):
+                  raise SystemExit(f"ERROR: empty localization value in {path}")
+              sets[lang] = set(entries)
+          if len({frozenset(keys) for keys in sets.values()}) != 1:
+              raise SystemExit(f"ERROR: localization key mismatch: {sets}")
+          print("localization keys:", len(sets[langs[0]]), "keys in", len(langs), "languages")
+          PY
+
+      - name: Zip mod
+        run: |
+          set -euo pipefail
+          cd dist
+          zip -r9 WTIOEdgeTouchFix.zip WTIOEdgeTouchFix
+          unzip -l WTIOEdgeTouchFix.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WTIOEdgeTouchFix
+          path: dist/WTIOEdgeTouchFix.zip
+          if-no-files-found: error
+
+      - name: Create GitHub release asset
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          ZIP=dist/WTIOEdgeTouchFix.zip
+          # Publish a GitHub release for this tag and attach the zip as its asset.
+          gh release create "${GITHUB_REF##refs/tags/}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "WTIO Edge Touch Fix ${GITHUB_REF##refs/tags/}" \
+            --notes "Waylith 0.0.58 edge-touch fix package. Built by the release workflow." \
+            "$ZIP"

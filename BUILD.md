@@ -32,3 +32,10 @@ Expected output: `mod/bin/Release/WTIOEdgeTouchFix.dll`.
 - `contract-0058`: decompile and assert the real 0.0.58 input-layer contracts and the
   embedded-Wtio coexistence precondition.
 - (later) `unit-tests`, `host`, `headless`, and the real-device gate.
+
+## Release
+
+`WTIOEdgeTouchFix.zip` is produced by the `release` GitHub Actions workflow
+(`.github/workflows/release.yml`) on a `v*` tag or manual dispatch. It fetches the
+0.0.58 DLLs, builds, verifies localization, zips, and attaches the zip to a GitHub
+release. See `docs/RELEASE.md`.
