@@ -10,7 +10,7 @@ Current build and verification record for the Waylith 0.0.58 port.
 | packageId | `sleepsheep.waylith.edgetouch` |
 | Project | `mod/AgentTouchFix.csproj` |
 | Assembly | `WTIOEdgeTouchFix.dll` |
-| Version | `0.1.0` |
+| Version | `0.1.1` |
 | Target | RimWorld 1.7 / Waylith Android `0.0.58` (`com.ports1de.waylith`) |
 | License | MIT |
 
@@ -38,7 +38,14 @@ Expected output: `mod/bin/Release/WTIOEdgeTouchFix.dll`.
 
 All gates above are CI-only. The real-device gate (phantom finger, drag, edge-scroll switch,
 `SecondUp` two-finger cleanup, density on hardware) is **not yet run** and must not be claimed
-as verified until it passes.
+as verified until it passes. Known open real-device items: the "recent window" path (a touch
+just after a window closes at the left edge), genuinely-covered left-edge UI (portrait bar /
+gizmo at x≈0), and the two-finger `Resume` handoff after `SecondUp`.
+
+**Do not enable the legacy external package `sleepsheep.waylith.wtio` alongside this mod.**
+PortUI 0.0.58 embeds its fixes as `PortUI.Wtio.*` and defers only when that external package is
+present; enabling it stacks a second touch-patch layer and can conflict. Use only
+`sleepsheep.waylith.edgetouch`.
 
 ## Release
 

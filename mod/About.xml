@@ -3,9 +3,9 @@
   <name>WTIO Edge Touch Fix</name>
   <author>SleepSheepQwQ</author>
   <packageId>sleepsheep.waylith.edgetouch</packageId>
-  <modVersion>0.1.0</modVersion>
+  <modVersion>0.1.1</modVersion>
   <supportedVersions>
     <li>1.7</li>
   </supportedVersions>
-  <description>Runtime Harmony patch layer for RimWorld 1.7 on Waylith Android 0.0.58. The 0.0.47 touch fixes are already embedded in PortUI as PortUI.Wtio; this mod does not re-apply them. It targets the 0.0.58 regressions (phantom finger at screen edges, drag turning into scale/box-select, and the edge-scroll switch not opening) and coexists with the embedded fixes via a distinct Harmony id. Fixes are gated by CI; real-device validation is still pending.</description>
+  <description>Runtime Harmony patch layer for RimWorld 1.7 on Waylith Android 0.0.58. The 0.0.47 touch fixes are already embedded in PortUI as PortUI.Wtio; this mod does not re-apply them. It targets the 0.0.58 regressions (phantom finger at screen edges, drag turning into scale/box-select, and the edge-scroll switch). Fixes are gated by CI; real-device validation is still pending — the edge-scroll switch fix in particular is not yet confirmed on a device. Coexists with the embedded PortUI.Wtio fixes via a distinct Harmony id; do NOT enable the legacy external package sleepsheep.waylith.wtio alongside this mod.</description>
 </ModMetaData>
