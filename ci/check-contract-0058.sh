@@ -92,6 +92,22 @@ require 'long time'                                             "$out/TouchGestu
 require 'DpScale'                                               "$out/SnapGeometry.cs"
 require 'TouchEdgeScroll'                                       "$out/LegacyMobileControls.cs"
 
+# 3c) The UI classifier the edge prefix wraps, and the recent-window path it may drop.
+# IsUiPoint is the exact method the edge prefix patches; IsInRecentWindow (if present) is the
+# "recently closed window" grace path that a bare GetWindowAt-only check would miss.
+require 'IsUiPoint'                                             "$out/WtioTouchUiPatches.cs"
+if grep -Fq 'IsInRecentWindow' "$out/WtioTouchUiPatches.cs"; then
+  echo "[contract] IsInRecentWindow present (recent-window grace path asserted)"
+else
+  echo "[contract] note: IsInRecentWindow not found; recent-window grace not asserted"
+fi
+
+# 3d) Density scale constants inside the real SnapGeometry.DpScale, so the mod's hardcoded
+# clamp [0.75,3.5] and /160f divisor are anchored to the actual assembly (not just a name).
+require '0.75'                                                  "$out/SnapGeometry.cs"
+require '3.5'                                                   "$out/SnapGeometry.cs"
+require '160'                                                   "$out/SnapGeometry.cs"
+
 # 4) Coexistence precondition: PortUI 0.0.58 already embeds the absorbed WTIO fixes.
 require 'ports1de.waylith.touch'            "$out/WtioBootstrap.cs"
 
