@@ -1,0 +1,11 @@
+Auto-merging ci/check-contract-0058.sh
+CONFLICT (add/add): Merge conflict in ci/check-contract-0058.sh
+Auto-merging ci/check-edge-patch-contract.sh
+CONFLICT (add/add): Merge conflict in ci/check-edge-patch-contract.sh
+Auto-merging mod/Source/EdgeScrollToggle.cs
+CONFLICT (add/add): Merge conflict in mod/Source/EdgeScrollToggle.cs
+Auto-merging mod/Source/EdgeTouchFixPatches.cs
+CONFLICT (add/add): Merge conflict in mod/Source/EdgeTouchFixPatches.cs
+Auto-merging tests/EdgeTouchPolicy/Program.cs
+CONFLICT (add/add): Merge conflict in tests/EdgeTouchPolicy/Program.cs
+Automatic merge failed; fix conflicts and then commit the result.
