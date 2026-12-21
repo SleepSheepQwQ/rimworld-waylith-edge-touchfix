@@ -92,6 +92,11 @@ namespace EdgeTouchFix
         // Per-label "warn once" set so a failure on one path does not silence diagnostics on others.
         private static readonly System.Collections.Generic.HashSet<string> _warned = new System.Collections.Generic.HashSet<string>();
 
+        // Installation state: true once all three patch targets are resolved AND patched. Used to
+        // make the lazy retry idempotent and to stop re-arming the AssemblyLoad fallback.
+        private static bool _installed;
+        private static readonly object _installLock = new object();
+
         // Re-entrancy guard: IsUiPointViaReflection invokes the Harmony-patched IsUiPoint (the same
         // MethodInfo this prefix is attached to). Calling it re-enters this prefix and would recurse
         // forever, so on re-entry we simply let the original method body run. [ThreadStatic] keeps
@@ -100,37 +105,102 @@ namespace EdgeTouchFix
 
         static EdgeTouchFixPatches()
         {
+            // First install attempt in the static constructor. If PortUI / the engine are not loaded
+            // yet we do NOT permanently give up (that was the R1-6 silent-failure risk): we arm an
+            // AssemblyLoad fallback and retry once PortUI actually loads. Installation is idempotent
+            // and lock-protected so a late load or concurrent call cannot double-patch.
+            if (!TryInstall())
+            {
+                TryArmAssemblyLoadFallback();
+            }
+        }
+
+        // Resolve every target and install all three patches. Returns true only when every target
+        // resolved AND the patches were applied; otherwise returns false so the caller can retry.
+        private static bool TryInstall()
+        {
+            if (_installed) return true;
+            lock (_installLock)
+            {
+                if (_installed) return true;
+                try
+                {
+                    _engine = ResolveEngine();
+                    if (_engine == null) return false;
+
+                    _fContext = AccessTools.Field(_engine, "context");
+                    _fState = AccessTools.Field(_engine, "state");
+                    _fTwoMoved = AccessTools.Field(_engine, "twoMoved");
+                    _fTwoPan = AccessTools.Field(_engine, "twoPan");
+                    _fDp = AccessTools.Field(_engine, "dp");
+                    _stateEnum = _fState.FieldType;
+                    _stateIdle = (int)Enum.Parse(_stateEnum, "Idle");
+                    _stateIgnore = (int)Enum.Parse(_stateEnum, "Ignore");
+
+                    ResolveVerse();
+                    ResolvePortUi();
+                    ResolveWtioClassifier();
+
+                    // Fail-safe pre-check: only patch when ALL targets resolved; otherwise keep
+                    // waiting (never half-install, never warn-and-die).
+                    if (_mIsUiPoint == null) return false;
+                    MethodInfo downTarget = AccessTools.Method(_engine, "Down", new Type[] { typeof(float), typeof(float), typeof(long), _fContext.FieldType });
+                    if (downTarget == null) return false;
+                    MethodInfo secondUpTarget = AccessTools.Method(_engine, "SecondUp", new Type[] { typeof(long) });
+                    if (secondUpTarget == null) return false;
+
+                    Patch("IsUiPoint", _mIsUiPoint, typeof(EdgeTouchFixPatches).GetMethod("IsUiPoint_Prefix", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static), null);
+                    // Explicit parameter types so Harmony binds the exact Down(float,float,long,TouchContext)
+                    // overload instead of guessing among overloads; TouchContext is resolved reflection-only.
+                    Patch("Down", downTarget, null, typeof(EdgeTouchFixPatches).GetMethod("Down_Postfix", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static));
+                    Patch("SecondUp", secondUpTarget, null, typeof(EdgeTouchFixPatches).GetMethod("SecondUp_Postfix", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static));
+
+                    _installed = true;
+                    return true;
+                }
+                catch (Exception e)
+                {
+                    WarnOnce("install", "edge-touch install failed: " + e.Message);
+                    return false;
+                }
+            }
+        }
+
+        // Register an AssemblyLoad fallback so a late PortUI load retries installation. Idempotent.
+        private static void TryArmAssemblyLoadFallback()
+        {
+            if (_installed) return;
             try
             {
-                _engine = ResolveEngine();
-                if (_engine == null)
-                {
-                    WarnOnce("bootstrap", "Ports1de.TouchGestureEngine not found - edge-touch patches disabled");
-                    return;
-                }
-                _fContext = AccessTools.Field(_engine, "context");
-                _fState = AccessTools.Field(_engine, "state");
-                _fTwoMoved = AccessTools.Field(_engine, "twoMoved");
-                _fTwoPan = AccessTools.Field(_engine, "twoPan");
-                _fDp = AccessTools.Field(_engine, "dp");
-                _stateEnum = _fState.FieldType;
-                _stateIdle = (int)Enum.Parse(_stateEnum, "Idle");
-                _stateIgnore = (int)Enum.Parse(_stateEnum, "Ignore");
-
-                ResolveVerse();
-                ResolvePortUi();
-                ResolveWtioClassifier();
-
-                Patch("IsUiPoint", _mIsUiPoint, typeof(EdgeTouchFixPatches).GetMethod("IsUiPoint_Prefix", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static), null);
-                // Explicit parameter types so Harmony binds the exact Down(float,float,long,TouchContext)
-                // overload instead of guessing among overloads; TouchContext is resolved reflection-only.
-                Patch("Down", AccessTools.Method(_engine, "Down", new Type[] { typeof(float), typeof(float), typeof(long), _fContext.FieldType }), null, typeof(EdgeTouchFixPatches).GetMethod("Down_Postfix", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static));
-                Patch("SecondUp", AccessTools.Method(_engine, "SecondUp", new Type[] { typeof(long) }), null, typeof(EdgeTouchFixPatches).GetMethod("SecondUp_Postfix", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static));
+                AppDomain.CurrentDomain.AssemblyLoad += OnAssemblyLoad;
             }
             catch (Exception e)
             {
-                WarnOnce("bootstrap", "edge-touch bootstrap failed: " + e.Message);
+                WarnOnce("assemblyload", "could not arm AssemblyLoad fallback: " + e.Message);
             }
+        }
+
+        private static void OnAssemblyLoad(object sender, AssemblyLoadEventArgs args)
+        {
+            bool wasInstalled = _installed;
+            if (!TryInstall() && !wasInstalled)
+            {
+                // PortUI loaded but installation still failed -> a real failure, surface it once.
+                string name = null;
+                try { name = args.LoadedAssembly.GetName().Name; } catch { }
+                if (name == "PortUI")
+                {
+                    WarnOnce("portui-late", "PortUI loaded but edge-touch install still failed");
+                }
+                return;
+            }
+            if (_installed) TryDisarmAssemblyLoadFallback();
+        }
+
+        private static void TryDisarmAssemblyLoadFallback()
+        {
+            try { AppDomain.CurrentDomain.AssemblyLoad -= OnAssemblyLoad; }
+            catch { }
         }
 
         private static void Patch(string label, MethodInfo original, MethodInfo prefix, MethodInfo postfix)
