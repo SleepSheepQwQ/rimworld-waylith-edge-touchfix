@@ -77,6 +77,7 @@ namespace EdgeTouchFix
         private static MethodInfo _mRectContains;
         private static Type _wtioTouchUiPatches;   // PortUI.Wtio.TouchUiPatches
         private static MethodInfo _mIsUiPoint;     // patched IsUiPoint(float,float)
+        private static MethodInfo _mIsInRecentWindow; // PortUI.Wtio.TouchUiPatches.IsInRecentWindow(Vector2,long)
 
         private static bool _warned;
 
@@ -175,7 +176,13 @@ namespace EdgeTouchFix
         private static void ResolveWtioClassifier()
         {
             _wtioTouchUiPatches = AccessTools.TypeByName("PortUI.Wtio.TouchUiPatches");
-            if (_wtioTouchUiPatches != null) _mIsUiPoint = AccessTools.Method(_wtioTouchUiPatches, "IsUiPoint");
+            if (_wtioTouchUiPatches != null)
+            {
+                _mIsUiPoint = AccessTools.Method(_wtioTouchUiPatches, "IsUiPoint");
+                // IsInRecentWindow is private static; resolve it so we can consult the 200ms
+                // recent-window path without calling IsUiPoint (which would recurse).
+                _mIsInRecentWindow = AccessTools.Method(_wtioTouchUiPatches, "IsInRecentWindow");
+            }
         }
 
         // ---------------------------------------------------------------- helpers
@@ -302,10 +309,33 @@ namespace EdgeTouchFix
         // map edge (not UI) only when no real window, horizontal scroll region, or PortUI UI
         // region covers it. Portrait/gizmo/windows stay UI. Density is explicit so the decision
         // is deterministic across densities and UI coverage.
-        internal static bool IsBareEdge(float rawX, float rawY, float dp, bool realWindow, bool scrollRegion, bool portUiRegion)
+        internal static bool IsBareEdge(float rawX, float rawY, float dp, bool realWindow, bool scrollRegion, bool portUiRegion, bool recentWindow)
         {
             float edge = 24f * dp;
-            return rawX >= 0f && rawX < edge && !realWindow && !scrollRegion && !portUiRegion;
+            return rawX >= 0f && rawX < edge && !realWindow && !scrollRegion && !portUiRegion && !recentWindow;
+        }
+
+        // Consult PortUI's 200ms recent-window path (IsInRecentWindow) for a left-edge point,
+        // without calling IsUiPoint (avoids recursion). Fail-open: on any resolution error we
+        // treat the point as UI so a just-closed window cannot leak a map touch through.
+        private static bool InRecentWindow(float rawX, float rawY)
+        {
+            if (_mIsInRecentWindow == null || _tVector2 == null) return true;   // fail-open: treat as UI
+            if (rawX < 0f || rawX >= 24f * Dp()) return false;                  // only the left strip matters
+            try
+            {
+                float u = UIScale();
+                if (u <= 0f) return true;
+                object point = Activator.CreateInstance(_tVector2, new object[] { rawX / u, rawY / u });
+                return Convert.ToBoolean(_mIsInRecentWindow.Invoke(null, new object[] { point, NowTick() }));
+            }
+            catch { return true; }
+        }
+
+        // Matches PortUI.Wtio.TouchUiPatches.Now() (Environment.TickCount64).
+        private static long NowTick()
+        {
+            try { return Environment.TickCount64; } catch { return 0L; }
         }
 
         // ---------------------------------------------------------------- patches
@@ -318,7 +348,7 @@ namespace EdgeTouchFix
         /// </summary>
         internal static bool IsUiPoint_Prefix(float rawX, float rawY, ref bool __result)
         {
-            if (IsBareEdge(rawX, rawY, Dp(), RealWindowAt(rawX, rawY), ScrollRegionAt(rawX, rawY), InPortUiRegion(rawX, rawY)))
+            if (IsBareEdge(rawX, rawY, Dp(), RealWindowAt(rawX, rawY), ScrollRegionAt(rawX, rawY), InPortUiRegion(rawX, rawY), InRecentWindow(rawX, rawY)))
             {
                 __result = false;
                 return false;
