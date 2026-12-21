@@ -69,7 +69,7 @@ namespace EdgeTouchFix
         private static int _stateIdle = -1;
         private static int _stateIgnore = -1;
         private static float _dp;              // engine density; 0 = not yet resolved
-        private static bool _dpResolved;       // true once a real instance dp (or Screen fallback) is cached
+        private static object _dpInstance;     // cached engine instance so Dp() can re-read dp live
 
         // Verse / UnityEngine / PortUI handles used to re-derive real UI hit-testing.
         private static Type _tFind;
@@ -270,13 +270,25 @@ namespace EdgeTouchFix
 
         // Density used for the edge threshold. The engine's dp is an INSTANCE field set from the
         // constructor's density arg (native), so a static read silently yields nothing. The real
-        // instance value (cached on the first Down) always wins once available; the Screen.dpi/160f
-        // clamp [0.75,3.5] (PortUI.SnapGeometry.DpScale) is only the first-frame fallback.
+        // instance value (re-read each call) always wins once available; the Screen.dpi/160f
+        // clamp [0.75,3.5] (PortUI.SnapGeometry.DpScale) is only the fallback when no live value.
         private static float Dp()
         {
-            if (_dpResolved) return _dp;
+            if (_fDp != null && _dpInstance != null)
+            {
+                try
+                {
+                    float v = Convert.ToSingle(_fDp.GetValue(_dpInstance));
+                    if (v > 0f) _dp = v;
+                }
+                catch { }
+                if (_dp > 0f) return _dp;
+            }
+            else if (_dp > 0f)
+            {
+                return _dp;
+            }
             _dp = DpFromScreen();
-            _dpResolved = true;
             return _dp;
         }
 
@@ -293,18 +305,17 @@ namespace EdgeTouchFix
             return scale;
         }
 
-        // Cache the real instance dp from the engine. Once a positive instance value is seen it
-        // permanently overrides the Screen fallback (Dp() short-circuits on _dpResolved).
+        // Cache the engine instance so Dp() can re-read the live instance dp each call.
         private static void CacheInstanceDp(object instance)
         {
             if (_fDp == null || instance == null) return;
+            _dpInstance = instance;
             try
             {
                 float v = Convert.ToSingle(_fDp.GetValue(instance));
                 if (v > 0f)
                 {
                     _dp = v;
-                    _dpResolved = true;
                 }
             }
             catch { }
