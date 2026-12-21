@@ -7,5 +7,5 @@
   <supportedVersions>
     <li>1.7</li>
   </supportedVersions>
-  <description>Experimental runtime Harmony patch layer for RimWorld 1.7 on Waylith Android 0.0.58. Targets the 0.0.58 edge-touch regressions (phantom finger at screen edges, drag turning into scale/box-select, and the edge-scroll switch not opening). Skeleton release: buildable scaffold and 0.0.58 evidence only; fixes land in later versions. Coexists with the touch fixes already embedded in PortUI (PortUI.Wtio) by using a distinct Harmony id.</description>
+  <description>Runtime Harmony patch layer for RimWorld 1.7 on Waylith Android 0.0.58. The 0.0.47 touch fixes are already embedded in PortUI as PortUI.Wtio; this mod does not re-apply them. It targets the 0.0.58 regressions (phantom finger at screen edges, drag turning into scale/box-select, and the edge-scroll switch not opening) and coexists with the embedded fixes via a distinct Harmony id. Fixes are gated by CI; real-device validation is still pending.</description>
 </ModMetaData>
