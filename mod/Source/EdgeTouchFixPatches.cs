@@ -92,6 +92,12 @@ namespace EdgeTouchFix
         // Per-label "warn once" set so a failure on one path does not silence diagnostics on others.
         private static readonly System.Collections.Generic.HashSet<string> _warned = new System.Collections.Generic.HashSet<string>();
 
+        // Re-entrancy guard: IsUiPointViaReflection invokes the Harmony-patched IsUiPoint (the same
+        // MethodInfo this prefix is attached to). Calling it re-enters this prefix and would recurse
+        // forever, so on re-entry we simply let the original method body run. [ThreadStatic] keeps
+        // the flag per-thread (Harmony patches run on the Unity main thread, but be explicit).
+        [ThreadStatic] private static bool _inUiPointPrefix;
+
         static EdgeTouchFixPatches()
         {
             try
@@ -333,16 +339,28 @@ namespace EdgeTouchFix
         /// </summary>
         internal static bool IsUiPoint_Prefix(float rawX, float rawY, ref bool __result)
         {
-            bool native = IsUiPointViaReflection(rawX, rawY);
-            if (native) return true;   // native already says UI (window / recent window / region): keep it
+            // Re-entrancy guard: IsUiPointViaReflection invokes the Harmony-patched IsUiPoint (the
+            // same MethodInfo this prefix is attached to). Calling it re-enters this prefix and
+            // would recurse forever. On re-entry we simply let the ORIGINAL method body execute
+            // (return true so the prefix is skipped and the native body runs).
+            if (_inUiPointPrefix) return true;
 
+            // Fail safe: if the native classifier is unavailable we must NOT fall through to
+            // IsBareEdge (which could misclassify a real UI touch as map). Keep UI.
+            if (_mIsUiPoint == null) { __result = true; return false; }
+
+            _inUiPointPrefix = true;
             try
             {
+                bool native = IsUiPointViaReflection(rawX, rawY);
+                if (native) return true;   // native already says UI (window / recent window / region): keep it
+
                 if (IsBareEdge(rawX, rawY, Dp(), RealWindowAt(rawX, rawY), ScrollRegionAt(rawX, rawY), InPortUiRegion(rawX, rawY)))
                 {
                     __result = false;
                     return false;
                 }
+                return true;
             }
             catch
             {
@@ -350,7 +368,10 @@ namespace EdgeTouchFix
                 __result = true;
                 return false;
             }
-            return true;
+            finally
+            {
+                _inUiPointPrefix = false;
+            }
         }
 
         /// <summary>
@@ -363,7 +384,13 @@ namespace EdgeTouchFix
         {
             if (__instance == null || current == null) return;
             CacheInstanceDp(__instance);
-            if (IsUiPointViaReflection(px, py)) return;   // genuine UI: leave native classification alone
+            // Fail safe: only rewrite context when the native classifier is available AND the call
+            // succeeded. If it is missing or throws we keep the native context (never force map).
+            if (_mIsUiPoint == null) return;
+            bool nativeUi;
+            try { nativeUi = IsUiPointViaReflection(px, py); }
+            catch { return; }   // classifier call failed: keep native context
+            if (nativeUi) return;   // genuine UI: leave native classification alone
 
             try
             {
