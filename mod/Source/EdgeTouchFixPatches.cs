@@ -36,7 +36,7 @@ using HarmonyLib;
 
 namespace EdgeTouchFix
 {
-    [StaticConstructorOnStartup]
+    [Verse.StaticConstructorOnStartup]
     internal static class EdgeTouchFixPatches
     {
         internal const string HarmonyId = "ports1de.waylith.edgetouch";
@@ -141,14 +141,14 @@ namespace EdgeTouchFix
 
         private static void ResolveVerse()
         {
+            _tVector2 = AccessTools.TypeByName("UnityEngine.Vector2");
             _tFind = AccessTools.TypeByName("Verse.Find");
             if (_tFind != null) _pWindowStack = _tFind.GetProperty("WindowStack", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            _mGetWindowAt = _pWindowStack == null ? null : _pWindowStack.PropertyType.GetMethod("GetWindowAt", new Type[] { typeof(object) });
+            _mGetWindowAt = _pWindowStack == null ? null : _pWindowStack.PropertyType.GetMethod("GetWindowAt", new Type[] { _tVector2 });
             _tPrefs = AccessTools.TypeByName("Verse.Prefs");
             if (_tPrefs != null) _pUIScale = _tPrefs.GetProperty("UIScale", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
             _tScreen = AccessTools.TypeByName("UnityEngine.Screen");
             if (_tScreen != null) _pScreenHeight = _tScreen.GetProperty("height", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
-            _tVector2 = AccessTools.TypeByName("UnityEngine.Vector2");
         }
 
         private static void ResolvePortUi()
@@ -191,10 +191,9 @@ namespace EdgeTouchFix
 
         private static bool ScrollRegionAt(float px, float py)
         {
-            if (_mHorizontalScrollAt == null || _tVector2 == null) return false;
+            if (_mHorizontalScrollAt == null) return false;
             try
             {
-                object point = Activator.CreateInstance(_tVector2, new object[] { px / UIScale(), ScreenHeight() - py / UIScale() });
                 return Convert.ToBoolean(_mHorizontalScrollAt.Invoke(null, new object[] { px, py }));
             }
             catch { return false; }
