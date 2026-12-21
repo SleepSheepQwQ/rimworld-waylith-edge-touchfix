@@ -8,10 +8,11 @@
 //   masked back to false on the next repaint. The vanilla default is actually
 //   ON (PrefsData.edgeScreenScroll = true).
 //
-// Fix (order- and direction-independent):
-//   A restore postfix on the same getter, registered at one priority below and
-//   one above PortUI's default (0), so whichever runs AFTER PortUI's postfix
-//   overwrites the forced false with the real saved value. Reading the backing
+// Fix (order-independent):
+//   A prefix on the same getter supplies the real saved value and returns false,
+//   which suppresses the original getter and PortUI's postfix (which forces false
+//   in touch mode). A prefix always runs before any postfix, so the getter always
+//   yields the real value regardless of patch order. Reading the backing
 //   PrefsData.edgeScreenScroll field (not the getter) avoids recursion.
 //
 //   Additive consumer guard: in touch mode the two mouse edge-scroll consumers
@@ -54,20 +55,18 @@ namespace EdgeTouchFix
                 return;
             }
 
-            // Order-independent restore: one below and one above PortUI's default
-            // priority (0). Whichever executes after PortUI's postfix wins, so the
-            // getter always yields the real saved value.
-            HarmonyMethod restoreLow = new HarmonyMethod(typeof(EdgeScrollToggle), "RestoreGetter");
-            HarmonyMethod restoreHigh = new HarmonyMethod(typeof(EdgeScrollToggle), "RestoreGetter");
-            harmony.Patch(getter, null, restoreLow, null, null, -1000);
-            harmony.Patch(getter, null, restoreHigh, null, null, 1000);
+            // Restore the getter with a prefix that supplies the real saved value and
+            // returns false, which suppresses the original getter AND PortUI's
+            // postfix (which forces false in touch mode). A prefix always runs
+            // before any postfix, so this is independent of patch order.
+            harmony.Patch(getter, new HarmonyMethod(typeof(EdgeScrollToggle), "GetterPrefix"), null);
 
             // Touch-mode consumer guard: keep mouse edge-scroll inert on touch.
-            PatchConsumer(harmony, "Verse.CameraDriver", "CalculateCurInputDollyVect", "desiredDolly", typeof(CameraDriver));
-            PatchConsumer(harmony, "RimWorld.Planet.WorldCameraDriver", "CalculateCurInputDollyVect", "desiredRotation", null);
+            PatchConsumer(harmony, "Verse.CameraDriver", "CalculateCurInputDollyVect", typeof(CameraDriver));
+            PatchConsumer(harmony, "RimWorld.Planet.WorldCameraDriver", "CalculateCurInputDollyVect", null);
         }
 
-        private static void PatchConsumer(Harmony harmony, string fullTypeName, string methodName, string baseField, Type knownType)
+        private static void PatchConsumer(Harmony harmony, string fullTypeName, string methodName, Type knownType)
         {
             try
             {
@@ -83,8 +82,7 @@ namespace EdgeTouchFix
                     Log.Warning("WTIO Edge Touch Fix: method not found: " + fullTypeName + "." + methodName);
                     return;
                 }
-                HarmonyMethod consumerPrefix = new HarmonyMethod(typeof(EdgeScrollToggle), "ConsumerPrefix");
-                harmony.Patch(method, consumerPrefix, null, null, null, 0);
+                harmony.Patch(method, new HarmonyMethod(typeof(EdgeScrollToggle), "ConsumerPrefix"), null);
             }
             catch (Exception ex)
             {
@@ -92,9 +90,10 @@ namespace EdgeTouchFix
             }
         }
 
-        private static void RestoreGetter(ref bool __result)
+        private static bool GetterPrefix(ref bool __result)
         {
             __result = RealEdgeScreenScroll();
+            return false;
         }
 
         private static bool RealEdgeScreenScroll()
