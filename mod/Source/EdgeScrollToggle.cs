@@ -27,10 +27,10 @@ using Verse;
 
 namespace EdgeTouchFix
 {
+    [StaticConstructorOnStartup]
     internal class EdgeScrollToggle
     {
 
-        [StaticConstructorOnStartup]
         static EdgeScrollToggle()
         {
             try
