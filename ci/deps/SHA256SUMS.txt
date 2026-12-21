@@ -1,6 +1,6 @@
-# Waylith 0.0.58 runtime assemblies (extracted from the installed com.ports1de.waylith base.apk).
+# Waylith 0.0.58 runtime assemblies (from SleepSheepQwQ/rimworld-waylith-dlls v0.0.58).
 # Provenance and full contract notes: docs/0.0.58-evidence.md
-# These binaries are NOT committed; CI fetches them from the rimworld-waylith-dlls v0.0.58 release.
+# These binaries are NOT committed; CI fetches them from the v0.0.58 release and verifies each.
 99d55c492d776033b9c4e388176b2251ba105eda1190f47cb98d2aa6bfae0ce7  0Harmony.dll
 2c7329071431f108378cc1d2c2b0d2a3dcebd5d3053d7bd4f60684fd00966919  Assembly-CSharp.dll
 b2a6df720a7fe62de97906b9072712a77d2155fad4b4dc7384a0fa40a3ad2699  Assembly-CSharp-firstpass.dll

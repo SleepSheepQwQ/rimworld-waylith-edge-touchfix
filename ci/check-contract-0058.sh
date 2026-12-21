@@ -2,6 +2,12 @@
 # Verify the real Waylith 0.0.58 contracts that this reflection-only mod depends on.
 # Runs in GitHub Actions (needs the fetched 0.0.58 DLLs) or locally against a checkout
 # of the 0.0.58 assemblies. It is intentionally a contract *checker*, not a build entry point.
+#
+# Hard guarantees:
+#   * every DLL is hash-verified before any decompile (no stale DLLs poison the gate);
+#   * the embedded-absorb coexistence precondition is asserted (PortUI.Wtio present);
+#   * every required type is actually decompiled and non-empty;
+#   * the real 0.0.58 deltas vs 0.0.47 are asserted.
 set -euo pipefail
 
 root=${1:-.}
@@ -9,13 +15,41 @@ dlls="$root/dlls"
 out="$root/out/contract"
 tool=${ILSPYCMD:-"$root/.tools/ilspycmd"}
 
-[ -s "$dlls/PortUI.dll" ] || { echo "ERROR: run ci/fetch-dlls.sh first" >&2; exit 1; }
-[ -x "$tool" ] || { echo "ERROR: ilspycmd not found at $tool" >&2; exit 1; }
-mkdir -p "$out"
+SUMS="$(cd "$(dirname "$0")" && pwd)/deps/SHA256SUMS.txt"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
 require() { grep -Fq -- "$1" "$2" || fail "missing '$1' in $2"; }
 
+[ -s "$dlls/PortUI.dll" ] || fail "run ci/fetch-dlls.sh first (PortUI.dll missing)"
+[ -x "$tool" ] || fail "ilspycmd not found at $tool"
+[ -s "$SUMS" ] || fail "missing hash manifest $SUMS"
+mkdir -p "$out"
+
+# 1) Verify every required DLL against the recorded SHA-256 set.
+declare -A EXPECTED=()
+while read -r hash path; do
+  case "$hash" in \#*) continue;; esac
+  [ -n "$hash" ] && [ -n "$path" ] && EXPECTED["$path"]="$hash"
+done < "$SUMS"
+
+declare -A DLLS=(
+  [PortUI.dll]=1
+  [Assembly-CSharp.dll]=1
+  [Assembly-CSharp-firstpass.dll]=1
+  [ModCompatibility.dll]=1
+  [RimWorld.dll]=1
+  [UnityStubs.dll]=1
+  [Waylith.dll]=1
+  [0Harmony.dll]=1
+)
+for f in "${!DLLS[@]}"; do
+  [ -s "$dlls/$f" ] || fail "missing dlls/$f"
+  actual=$(sha256sum "$dlls/$f" | awk '{print $1}')
+  [ "$actual" = "${EXPECTED[$f]}" ] || fail "SHA-256 mismatch for $f (expected ${EXPECTED[$f]}, got $actual)"
+done
+echo "[contract] all required DLLs hash-verified"
+
+# 2) Decompile the 0.0.58 contracts this reflection-only mod relies on.
 decompile() {
   local type="$1" dll="$2" output="$3"
   "$tool" -t "$type" "$dlls/$dll" > "$out/$output"
@@ -23,26 +57,25 @@ decompile() {
   echo "[contract] $type"
 }
 
-# Core 0.0.58 touch contracts (names/signatures verified against the installed APK).
-decompile Ports1de.TouchGestureEngine PortUI.dll TouchGestureEngine.cs
-decompile Ports1de.TouchSignal PortUI.dll TouchSignal.cs
-decompile Ports1de.TouchContext PortUI.dll TouchContext.cs
-decompile PortUI.MobileTouchInput PortUI.dll MobileTouchInput.cs
-decompile PortUI.MobileSelectionController PortUI.dll MobileSelectionController.cs
-decompile PortUI.Wtio.Bootstrap PortUI.dll WtioBootstrap.cs
-decompile PortUI.Wtio.TouchUiPatches PortUI.dll WtioTouchUiPatches.cs
-decompile Verse.FloatMenu Assembly-CSharp.dll FloatMenu.cs
-decompile Verse.WindowStack Assembly-CSharp.dll WindowStack.cs
-decompile Verse.TooltipHandler Assembly-CSharp.dll TooltipHandler.cs
-decompile RimWorldWaylith.WindowInputBridge RimWorld.dll WindowInputBridge.cs
-decompile RimWorldWaylith.Bootstrap RimWorld.dll Bootstrap.cs
+decompile Ports1de.TouchGestureEngine         PortUI.dll           TouchGestureEngine.cs
+decompile Ports1de.TouchSignal                PortUI.dll           TouchSignal.cs
+decompile Ports1de.TouchContext               PortUI.dll           TouchContext.cs
+decompile PortUI.MobileTouchInput             PortUI.dll           MobileTouchInput.cs
+decompile PortUI.MobileSelectionController   PortUI.dll           MobileSelectionController.cs
+decompile PortUI.Wtio.Bootstrap               PortUI.dll           WtioBootstrap.cs
+decompile PortUI.Wtio.TouchUiPatches          PortUI.dll           WtioTouchUiPatches.cs
+decompile Verse.FloatMenu                     Assembly-CSharp.dll  FloatMenu.cs
+decompile Verse.WindowStack                   Assembly-CSharp.dll  WindowStack.cs
+decompile Verse.TooltipHandler                Assembly-CSharp.dll  TooltipHandler.cs
+decompile RimWorldWaylith.WindowInputBridge   RimWorld.dll         WindowInputBridge.cs
+decompile RimWorldWaylith.Bootstrap           RimWorld.dll         Bootstrap.cs
 
-# 0.0.58 deltas vs 0.0.47 that the mod must respect.
-grep -q 'EdgeSwipe' "$out/TouchGestureEngine.cs" || fail "TouchGestureEngine.State lost EdgeSwipe"
-grep -q 'Scroll'     "$out/TouchGestureEngine.cs" || fail "TouchGestureEngine.State lost Scroll"
-grep -q 'readonly record struct TouchContext' "$out/TouchContext.cs" || fail "TouchContext is not the 0.0.58 record struct"
+# 3) Real 0.0.58 deltas vs 0.0.47 that the mod must respect.
+require 'EdgeSwipe'                          "$out/TouchGestureEngine.cs"
+require 'Scroll'                             "$out/TouchGestureEngine.cs"
+require 'readonly record struct TouchContext' "$out/TouchContext.cs"
 
-# Coexistence precondition: PortUI 0.0.58 already embeds the absorbed WTIO fixes.
-grep -q 'ports1de.waylith.touch' "$out/WtioBootstrap.cs" || fail "embedded PortUI.Wtio not found (coexistence assumption invalid)"
+# 4) Coexistence precondition: PortUI 0.0.58 already embeds the absorbed WTIO fixes.
+require 'ports1de.waylith.touch'            "$out/WtioBootstrap.cs"
 
 echo "contract-0058: OK"

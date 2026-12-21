@@ -1,14 +1,14 @@
 name: ci
 
 # Fast CI for the shipped code. The 0.0.58 DLLs come from the released
-# rimworld-waylith-dlls repo (v0.0.58) or a locally placed dlls/ checkout; they are
-# never committed here, so cloning this repo stays cheap.
+# rimworld-waylith-dlls repo (v0.0.58) and are hash-verified in CI; they are never
+# committed here, so cloning this repo stays cheap. Local builds/decompiles are
+# forbidden by policy; every build/test/decompile gate runs here in GitHub Actions.
 on:
   push:
     paths:
       - 'mod/**'
       - 'ci/**'
-      - 'host/**'
       - 'tests/**'
       - '.github/workflows/ci.yml'
   workflow_dispatch:
@@ -99,3 +99,13 @@ jobs:
         run: dotnet tool install --tool-path "$PWD/.tools" ilspycmd --version 11.2.0.10050
       - name: Verify 0.0.58 input-layer contracts
         run: bash ci/check-contract-0058.sh "$PWD"
+
+  policy-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Run pure-logic edge policy tests
+        run: dotnet run --project tests/EdgeTouchPolicy -c Release
